@@ -1,119 +1,43 @@
-import { ChangeDetectorRef, Component, inject } from '@angular/core';
-import { forkJoin } from 'rxjs';
-import { ApiService } from '../../services/api.service';
+import { ChangeDetectorRef, Component, afterNextRender, inject, Injector, OnInit, runInInjectionContext } from '@angular/core';
+import { BookingCheckIn, BoardingPass, CheckInService } from '../../services/check-in.service';
 import { updateViewWhenSettled } from '../../shared/async-view';
 
-@Component({
-  selector: 'app-check-in',
-  standalone: false,
-  templateUrl: './check-in.component.html',
-  styleUrl: './check-in.component.css',
-})
-export class CheckInComponent {
-  private readonly api = inject(ApiService);
-  private readonly changeDetector = inject(ChangeDetectorRef);
-  pnr = '';
-  loading = false;
-  savingId: number | null = null;
-  error = '';
-  notice = '';
-  booking: any = null;
-  tickets: any[] = [];
-  checkins: any[] = [];
-  boardingPass: any = null;
-
-  lookup(): void {
-    this.error = '';
-    this.notice = '';
-    this.booking = null;
-    this.tickets = [];
-    this.checkins = [];
-    this.boardingPass = null;
-    const code = this.pnr.trim().toUpperCase();
-    if (!code) {
-      this.error = 'Enter your booking reference.';
-      return;
-    }
-    this.loading = true;
-    updateViewWhenSettled(
-      forkJoin({
-        bookings: this.api.list('bookings'),
-        tickets: this.api.list('tickets'),
-        checkins: this.api.list('checkins'),
-      }),
-      this.changeDetector,
-      () => (this.loading = false),
-    ).subscribe({
-      next: (data) => {
-        this.booking =
-          data.bookings.find((item: any) => String(item.pnrCode).toUpperCase() === code) ?? null;
-        if (this.booking) {
-          this.tickets = data.tickets.filter(
-            (ticket: any) => Number(ticket.booking?.bookingId) === Number(this.booking.bookingId),
-          );
-          this.checkins = data.checkins.filter((item: any) =>
-            this.tickets.some(
-              (ticket) => Number(ticket.ticketId) === Number(item.ticket?.ticketId),
-            ),
-          );
-          if (!this.tickets.length)
-            this.error =
-              'This booking has no ticket records yet. Contact the airline project administrator.';
-        } else
-          this.error = 'No booking was found for that reference. Check the code and try again.';
-      },
-      error: (err) => {
-        this.error =
-          (err instanceof Error ? err.message : null) ||
-          (err?.status === 0
-            ? 'Could not reach the backend at http://localhost:8081.'
-            : 'Booking details could not be loaded. Try again.');
-      },
+@Component({selector:'app-check-in',standalone:false,templateUrl:'./check-in.component.html',styleUrl:'./check-in.component.css'})
+export class CheckInComponent implements OnInit {
+  private readonly api=inject(CheckInService); private readonly cdr=inject(ChangeDetectorRef); private readonly injector=inject(Injector);
+  bookings:BookingCheckIn[]=[]; selected:BookingCheckIn|null=null; selectedTicketIds=new Set<number>(); passes:BoardingPass[]=[];
+  qrImages:Record<string,string>={}; loading=true; saving=false; error=''; notice='';
+  ngOnInit():void{this.loadMine();}
+  loadMine():void{
+    this.loading=true; this.error='';
+    updateViewWhenSettled(this.api.mine(),this.cdr,()=>this.loading=false).subscribe({
+      next:rows=>{this.bookings=rows; if(this.selected){this.selected=rows.find(b=>b.bookingId===this.selected?.bookingId)??null; this.syncPasses();}},
+      error:e=>this.error=this.message(e,'Your bookings could not be loaded.'),
     });
   }
-  checkIn(ticket: any): void {
-    if (this.existingCheckin(ticket)) return;
-    this.error = '';
-    this.savingId = ticket.ticketId;
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const datetime = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    updateViewWhenSettled(
-      this.api.create('checkins', {
-        ticket: { ticketId: ticket.ticketId },
-        checkinDatetime: datetime,
-        checkinMethod: 'Web',
-        checkinStatus: 'Completed',
-        boardingGroup: 'A',
-      }),
-      this.changeDetector,
-      () => (this.savingId = null),
-    ).subscribe({
-      next: (record) => {
-        this.checkins = [...this.checkins, record];
-        this.boardingPass = ticket;
-        this.notice = 'Check-in record saved.';
-      },
-      error: (err) => {
-        this.error =
-          (err instanceof Error ? err.message : null) ||
-          err?.error?.message ||
-          (err?.status === 409
-            ? 'A check-in record already exists for this ticket.'
-            : 'Check-in could not be saved.');
-      },
+  selectBooking(booking:BookingCheckIn):void{
+    this.selected=booking; this.error=''; this.notice='';
+    this.selectedTicketIds=new Set(booking.passengers.filter(p=>!p.checkedIn||!p.boardingPass).map(p=>p.ticketId)); this.syncPasses();
+  }
+  togglePassenger(ticketId:number):void{
+    if(this.selectedTicketIds.has(ticketId))this.selectedTicketIds.delete(ticketId);else this.selectedTicketIds.add(ticketId);
+  }
+  checkInSelected():void{
+    if(!this.selected||this.saving||!this.selected.eligible||!this.selectedTicketIds.size)return;
+    this.saving=true;this.error='';this.notice='';
+    updateViewWhenSettled(this.api.checkIn(this.selected.bookingId,[...this.selectedTicketIds]),this.cdr,()=>this.saving=false).subscribe({
+      next:rows=>{this.passes=rows;this.selectedTicketIds.clear();this.notice=`Check-in complete for ${rows.length} passenger(s). Boarding pass(es) are ready.`;this.createQrImages(rows);this.loadMine();},
+      error:e=>this.error=this.message(e,'Check-in could not be completed.'),
     });
   }
-  existingCheckin(ticket: any): any {
-    return this.checkins.find((row) => Number(row.ticket?.ticketId) === Number(ticket.ticketId));
+  showExistingPasses():void{this.syncPasses();}
+  printPass(pass:BoardingPass):void{this.selectedPrintPass=pass;this.cdr.markForCheck();runInInjectionContext(this.injector,()=>afterNextRender(()=>window.print()));}
+  selectedPrintPass:BoardingPass|null=null;
+  private syncPasses():void{this.passes=this.selected?.passengers.flatMap(p=>p.boardingPass?[p.boardingPass]:[])??[];this.createQrImages(this.passes);}
+  private createQrImages(passes:BoardingPass[]):void{
+    for(const pass of passes)import('qrcode').then(({default:QRCode})=>QRCode.toDataURL(pass.boardingPassNumber,{errorCorrectionLevel:'M',margin:1,width:180}))
+      .then(url=>{this.qrImages[pass.boardingPassNumber]=url;this.cdr.markForCheck();})
+      .catch(()=>{this.error='A demonstration QR image could not be generated.';this.cdr.markForCheck();});
   }
-  showPass(ticket: any): void {
-    this.boardingPass = ticket;
-  }
-  printPass(): void {
-    window.print();
-  }
-  trackTicket(_: number, ticket: any): number {
-    return Number(ticket.ticketId);
-  }
+  private message(error:any,fallback:string):string{return error?.error?.message||(error?.status===0?'Cannot reach the check-in service at http://localhost:8081.':`${fallback}${error?.status?` (HTTP ${error.status})`:''}`);}
 }

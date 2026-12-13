@@ -5,34 +5,60 @@
       <div>
         <span class="section-kicker">PLAN YOUR JOURNEY</span>
         <h1>Book your flight</h1>
-        <p>Choose travelers and seats. Your booking and tickets are saved to the airline API.</p>
+        <p>Choose a flight, enter traveler details and assign available seats.</p>
       </div>
       <div class="step-label"><span>01</span> Review & book</div>
     </div>
+
     <div class="booking-error" *ngIf="error" role="alert">
-      <span>{{ error }}</span
-      ><button type="button" (click)="error = ''" aria-label="Dismiss">×</button>
+      <span>{{ error }}</span>
+      <button type="button" (click)="error = ''" aria-label="Dismiss">×</button>
     </div>
-    <section class="success-card" *ngIf="completed && confirmation">
+
+    <section class="success-card confirmation-card" *ngIf="completed && confirmation as booking">
       <div class="success-icon">✓</div>
       <div class="success-main">
-        <span class="section-kicker">{{ confirmation.stage }}</span>
-        <h2>Reference {{ confirmation.booking.pnrCode }}</h2>
-        <p>
-          Booking record #{{ confirmation.booking.bookingId }} ·
-          {{ confirmation.booking.bookingStatus }}
-        </p>
-        <div class="confirmation-actions">
-          <a class="primary-button" routerLink="/manage/tickets"
-            >View ticket records <span>→</span></a
-          ><a class="secondary-button" routerLink="/check-in">Go to check-in</a>
+        <span class="section-kicker">Booking confirmed</span>
+        <h2>Reference {{ booking.pnrCode }}</h2>
+        <p>{{ booking.bookingStatus }} · Booking #{{ booking.bookingId }}</p>
+        <div class="confirmation-detail-grid" *ngIf="booking.flight as flight">
+          <div>
+            <small>Flight</small><strong>{{ flight.flightNumber }}</strong>
+          </div>
+          <div>
+            <small>From</small
+            ><strong>{{ flight.departureCity }} ({{ flight.departureAirportCode }})</strong>
+          </div>
+          <div>
+            <small>To</small
+            ><strong>{{ flight.arrivalCity }} ({{ flight.arrivalAirportCode }})</strong>
+          </div>
+          <div>
+            <small>Travel date</small
+            ><strong>{{ flight.departureDatetime | date: 'EEEE, d MMM y, HH:mm' }}</strong>
+          </div>
         </div>
-        <small *ngIf="confirmation.demoPayment"
-          >A demo payment record was stored with status “Demo only”. No external payment was
-          processed.</small
-        >
+        <div class="confirmation-passengers">
+          <h3>Travelers and assigned seats</h3>
+          <div class="confirmation-person" *ngFor="let person of booking.passengers">
+            <span>{{ passengerName(person) }}</span>
+            <span>{{ person.ticketNumber }}</span>
+            <strong>{{ person.seatNumber || 'Seat unavailable' }}</strong>
+          </div>
+        </div>
+        <div class="confirmation-total">
+          <span>Total booking amount</span>
+          <strong>₹{{ booking.totalAmount | number: '1.2-2' }}</strong>
+        </div>
+        <div class="confirmation-actions">
+          <button class="secondary-button" type="button" (click)="printConfirmation()">
+            Print confirmation
+          </button>
+          <a class="primary-button" routerLink="/my-bookings">My bookings <span>→</span></a>
+        </div>
       </div>
     </section>
+
     <div class="booking-layout" *ngIf="!completed">
       <div class="booking-main">
         <section class="booking-card">
@@ -40,7 +66,7 @@
             <span class="step-number">1</span>
             <div>
               <h2>Select a flight</h2>
-              <p>Schedules shown are returned by the backend.</p>
+              <p>Flight schedules and fares come from the backend.</p>
             </div>
           </div>
           <div class="loading-state" *ngIf="loading">
@@ -48,97 +74,192 @@
           </div>
           <div class="empty-state" *ngIf="!loading && !flights.length">
             <h3>No flight schedules are available</h3>
-            <p>Flight results will appear here after your administrator adds schedules.</p>
+            <p>Flight results will appear here after schedules are added.</p>
           </div>
-          <label class="field-label" for="flightSelect">Flight schedule</label
-          ><select
+          <label class="field-label" for="flightSelect">Flight schedule</label>
+          <select
             id="flightSelect"
             [(ngModel)]="flightId"
             name="flightId"
             (ngModelChange)="chooseFlight($event)"
-            [disabled]="loading || !flights.length"
+            [disabled]="loading || !flights.length || saving"
           >
             <option [ngValue]="null">Choose a flight</option>
             <option *ngFor="let flight of flights; trackBy: trackById" [ngValue]="flight.flightId">
               {{ flight.flightNumber }} · {{ airportName(flight.departureAirport) }} →
               {{ airportName(flight.arrivalAirport) }} ·
               {{ flight.departureDatetime | date: 'd MMM, HH:mm' }}
+              ·
+              {{ flight.baseFare ? '₹' + (flight.baseFare | number: '1.0-0') : 'Fare unavailable' }}
             </option>
           </select>
-          <div class="selected-flight" *ngIf="selectedFlight">
+          <div class="selected-flight" *ngIf="selectedFlight as flight">
             <div class="route-head">
               <div>
-                <span>{{ selectedFlight.departureAirport?.airportCode }}</span
-                ><strong>{{ selectedFlight.departureDatetime | date: 'HH:mm' }}</strong
-                ><small>{{ selectedFlight.departureAirport?.city }}</small>
+                <span>{{ flight.departureAirport?.airportCode }}</span>
+                <strong>{{ flight.departureDatetime | date: 'HH:mm' }}</strong>
+                <small>{{ flight.departureAirport?.city }}</small>
               </div>
               <div class="route-middle">
-                <span>{{ formatDuration(selectedFlight.flightDurationMinutes) }}</span
-                ><i></i><small>{{ selectedFlight.flightNumber }}</small>
+                <span>{{ formatDuration(flight.flightDurationMinutes) }}</span><i></i
+                ><small>{{ flight.flightNumber }}</small>
               </div>
               <div>
-                <span>{{ selectedFlight.arrivalAirport?.airportCode }}</span
-                ><strong>{{ selectedFlight.arrivalDatetime | date: 'HH:mm' }}</strong
-                ><small>{{ selectedFlight.arrivalAirport?.city }}</small>
+                <span>{{ flight.arrivalAirport?.airportCode }}</span>
+                <strong>{{ flight.arrivalDatetime | date: 'HH:mm' }}</strong>
+                <small>{{ flight.arrivalAirport?.city }}</small>
               </div>
             </div>
             <div class="route-meta">
-              <span>{{ selectedFlight.departureDatetime | date: 'EEEE, d MMMM y' }}</span
-              ><span>{{ selectedFlight.flightStatus }}</span>
+              <span>{{ flight.departureDatetime | date: 'EEEE, d MMMM y' }}</span>
+              <span>{{ flight.flightStatus }}</span>
+              <strong *ngIf="flight.baseFare"
+                >₹{{ flight.baseFare | number: '1.2-2' }} per traveler</strong
+              >
             </div>
           </div>
         </section>
+
         <section class="booking-card">
           <div class="card-title">
             <span class="step-number">2</span>
             <div>
-              <h2>Travelers</h2>
-              <p>Select one or more passenger records for this booking.</p>
+              <h2>Traveler details</h2>
+              <p>
+                Passenger records are matched by passport or email to avoid unnecessary duplicates.
+              </p>
             </div>
-            <a routerLink="/manage/passengers" class="mini-link">Manage passengers ↗</a>
-          </div>
-          <div class="empty-state inline-empty" *ngIf="!passengers.length">
-            <h3>No passenger records yet</h3>
-            <p>Add a traveler profile before continuing.</p>
-            <a class="secondary-button" routerLink="/manage/passengers">Add passenger</a>
-          </div>
-          <div class="passenger-list">
             <button
-              class="passenger-option"
+              class="mini-link add-traveler"
               type="button"
-              *ngFor="let passenger of passengers"
-              [class.chosen]="selectedPassengerIds.includes(passenger.passengerId)"
-              (click)="togglePassenger(passenger.passengerId)"
+              (click)="addTraveler()"
+              [disabled]="travelers.length >= 9 || saving"
             >
-              <span class="check-mark">{{
-                selectedPassengerIds.includes(passenger.passengerId) ? '✓' : ''
-              }}</span
-              ><span class="avatar"
-                >{{ passenger.firstName?.charAt(0) }}{{ passenger.lastName?.charAt(0) }}</span
-              ><span class="passenger-info"
-                ><strong>{{ passengerName(passenger) }}</strong
-                ><small>{{
-                  passenger.emailAddresses?.[0] || passenger.passportNumber || 'Passenger record'
-                }}</small></span
-              >
+              ＋ Add traveler
             </button>
           </div>
+          <div class="traveler-form-card" *ngFor="let traveler of travelers; let i = index">
+            <div class="traveler-form-heading">
+              <strong>Traveler {{ i + 1 }}</strong>
+              <button
+                type="button"
+                class="remove-traveler"
+                *ngIf="travelers.length > 1"
+                (click)="removeTraveler(i)"
+                [disabled]="saving"
+              >
+                Remove
+              </button>
+            </div>
+            <div class="traveler-fields">
+              <label
+                >First name<input
+                  [(ngModel)]="traveler.firstName"
+                  [name]="'firstName' + i"
+                  autocomplete="given-name"
+                  maxlength="80"
+                  required
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Middle name<input
+                  [(ngModel)]="traveler.middleName"
+                  [name]="'middleName' + i"
+                  autocomplete="additional-name"
+                  maxlength="80"
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Last name<input
+                  [(ngModel)]="traveler.lastName"
+                  [name]="'lastName' + i"
+                  autocomplete="family-name"
+                  maxlength="80"
+                  required
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Date of birth<input
+                  [(ngModel)]="traveler.dateOfBirth"
+                  [name]="'dateOfBirth' + i"
+                  type="date"
+                  [max]="maxDate"
+                  required
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Passenger type<select
+                  [(ngModel)]="traveler.passengerType"
+                  [name]="'passengerType' + i"
+                  [disabled]="saving"
+                >
+                  <option value="Adult">Adult</option>
+                  <option value="Child">Child</option>
+                  <option value="Infant">Infant</option>
+                </select></label
+              >
+              <label
+                >Gender (optional)<input
+                  [(ngModel)]="traveler.gender"
+                  [name]="'gender' + i"
+                  maxlength="40"
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Email<input
+                  [(ngModel)]="traveler.email"
+                  [name]="'email' + i"
+                  type="email"
+                  autocomplete="email"
+                  maxlength="254"
+                  required
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Phone<input
+                  [(ngModel)]="traveler.phoneNumber"
+                  [name]="'phone' + i"
+                  type="tel"
+                  autocomplete="tel"
+                  required
+                  [disabled]="saving"
+              /></label>
+              <label
+                >Passport number (optional)<input
+                  [(ngModel)]="traveler.passportNumber"
+                  [name]="'passport' + i"
+                  maxlength="40"
+                  [disabled]="saving"
+              /></label>
+              <div class="traveler-seat">
+                <small>Assigned seat</small>
+                <button
+                  type="button"
+                  [class.active]="assigningTravelerIndex === i"
+                  (click)="assignSeatToTraveler(i)"
+                  [disabled]="saving || !selectedFlight"
+                >
+                  {{ assignedSeat(traveler) }}
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
+
         <section class="booking-card">
           <div class="card-title">
             <span class="step-number">3</span>
             <div>
               <h2>Choose seats</h2>
-              <p>Availability is inferred from existing ticket assignments.</p>
+              <p>
+                Choose a traveler above, then assign an available seat. Occupied seats are disabled.
+              </p>
             </div>
-            <span class="seat-count" *ngIf="selectedPassengerIds.length"
-              >{{ selectedSeatIds.length }} / {{ selectedPassengerIds.length }} selected</span
-            >
           </div>
           <div class="seat-legend">
-            <span><i class="available-seat"></i> Available</span
-            ><span><i class="chosen-seat"></i> Selected</span
-            ><span><i class="occupied-seat"></i> Occupied</span>
+            <span><i class="available-seat"></i> Available</span>
+            <span><i class="chosen-seat"></i> Selected</span>
+            <span><i class="occupied-seat"></i> Occupied</span>
           </div>
           <div class="loading-state" *ngIf="loadingSeats">
             <span class="loading-spinner"></span> Checking aircraft seat inventory…
@@ -154,94 +275,71 @@
           <div class="seat-grid" *ngIf="!loadingSeats && !seatError && seats.length">
             <button
               type="button"
-              *ngFor="let seat of seats"
-              [class.selected]="isSelected(seat.seatId)"
-              [class.occupied]="isOccupied(seat.seatId)"
-              [disabled]="isOccupied(seat.seatId)"
-              (click)="toggleSeat(seat.seatId)"
+              *ngFor="let seat of seats; trackBy: trackById"
+              [class.selected]="isSelected(seat.seatId!)"
+              [class.occupied]="isSeatOccupied(seat)"
+              [disabled]="isSeatOccupied(seat) || saving"
+              (click)="toggleSeat(seat.seatId!)"
               [attr.aria-label]="
-                'Seat ' + seat.seatNumber + (isOccupied(seat.seatId) ? ', occupied' : '')
+                'Seat ' + seat.seatNumber + (isSeatOccupied(seat) ? ', occupied' : ', available')
               "
             >
-              <span>{{ seat.seatNumber }}</span
-              ><small>{{ seat.seatClass }}</small>
+              <span>{{ seat.seatNumber }}</span><small>{{ seat.seatClass }}</small>
             </button>
           </div>
           <p class="helper-note" *ngIf="!selectedFlight">
-            Select a flight to load seats registered for its aircraft.
+            Select a flight to load seats for its aircraft.
           </p>
         </section>
       </div>
+
       <aside class="booking-sidebar">
         <section class="summary-card">
           <span class="section-kicker">BOOKING SUMMARY</span>
           <h2>Your trip</h2>
-          <p class="summary-route" *ngIf="selectedFlight">
-            {{ selectedFlight.departureAirport?.city }} <span>→</span>
-            {{ selectedFlight.arrivalAirport?.city }}
+          <p class="summary-route" *ngIf="selectedFlight as flight">
+            {{ flight.departureAirport?.city }} <span>→</span> {{ flight.arrivalAirport?.city }}
           </p>
           <p class="summary-empty" *ngIf="!selectedFlight">
             Select a flight to see your trip summary.
           </p>
-          <div class="summary-line" *ngIf="selectedFlight">
+          <div class="summary-line" *ngIf="selectedFlight as flight">
             <span
-              >{{ selectedFlight.flightNumber }} ·
-              {{ selectedFlight.departureDatetime | date: 'd MMM y' }}</span
+              >{{ flight.flightNumber }} · {{ flight.departureDatetime | date: 'd MMM y' }}</span
             >
           </div>
           <div class="summary-line">
-            <span>Travelers</span><strong>{{ selectedPassengerIds.length }}</strong>
+            <span>Travelers</span><strong>{{ travelers.length }}</strong>
           </div>
           <div class="summary-line">
-            <span>Seats</span><strong>{{ selectedSeatIds.length }}</strong>
+            <span>Seats assigned</span
+            ><strong>{{ assignedSeatCount }} / {{ travelers.length }}</strong>
           </div>
-          <label class="fare-label" for="fare"
-            >Fare per traveler <small>(enter amount; API has no fare calculation)</small></label
-          >
-          <div class="fare-control">
-            <span>₹</span
-            ><input
-              id="fare"
-              type="number"
-              min="0"
-              step="0.01"
-              name="fareAmount"
-              [(ngModel)]="fareAmount"
-              placeholder="0.00"
-            />
+          <div class="summary-line">
+            <span>Fare per traveler</span
+            ><strong>{{
+              selectedFlight?.baseFare
+                ? '₹' + (selectedFlight?.baseFare | number: '1.2-2')
+                : 'Unavailable'
+            }}</strong>
           </div>
           <div class="total-line">
-            <span>Total booking amount</span
-            ><strong
-              >₹{{ (fareAmount || 0) * selectedPassengerIds.length | number: '1.2-2' }}</strong
-            >
+            <span>Total booking amount</span><strong>₹{{ totalAmount | number: '1.2-2' }}</strong>
           </div>
-          <label class="demo-check"
-            ><input type="checkbox" [(ngModel)]="paymentDemo" name="paymentDemo" /><span
-              >Save a demo payment record <small>No payment is processed.</small></span
-            ></label
-          ><select
-            *ngIf="paymentDemo"
-            class="payment-method"
-            [(ngModel)]="paymentMethod"
-            name="paymentMethod"
-          >
-            <option>UPI</option>
-            <option>Card</option>
-            <option>Net banking</option></select
-          ><button
+          <button
             class="confirm-button"
             type="button"
-            [disabled]="saving || !selectedFlight || loadingSeats || !!seatError"
+            [disabled]="!canConfirm"
             (click)="submitBooking()"
           >
-            <span *ngIf="!saving">Confirm booking <b>→</b></span
-            ><span *ngIf="saving">Saving booking…</span>
+            <span *ngIf="!saving">Confirm booking <b>→</b></span>
+            <span *ngIf="saving">Confirming atomically…</span>
           </button>
           <p class="api-note">
-            This workflow creates a booking, passenger links and ticket records using the configured
-            API.
+            Fare, PNR, seat validation, passenger links and tickets are confirmed together by the
+            backend.
           </p>
+          <a class="history-link" routerLink="/my-bookings">Look up an existing booking →</a>
         </section>
       </aside>
     </div>

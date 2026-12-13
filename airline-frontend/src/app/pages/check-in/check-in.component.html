@@ -1,132 +1,61 @@
 <main class="checkin-page">
   <div class="checkin-shell">
-    <a routerLink="/" class="back-link">← AeroVista home</a>
+    <a routerLink="/my-bookings" class="back-link">← My bookings</a>
     <section class="checkin-hero">
       <span class="section-kicker">READY WHEN YOU ARE</span>
       <h1>Check in for<br /><em>your journey.</em></h1>
-      <p>Look up an existing booking reference to view ticket records and save a web check-in.</p>
-      <form class="lookup-form" (ngSubmit)="lookup()">
-        <label for="pnr">BOOKING REFERENCE</label>
-        <div>
-          <input
-            id="pnr"
-            name="pnr"
-            [(ngModel)]="pnr"
-            autocomplete="off"
-            placeholder="Enter your PNR"
-            maxlength="12"
-          /><button type="submit" [disabled]="loading">
-            {{ loading ? 'Searching…' : 'Find booking →' }}
-          </button>
-        </div>
-      </form>
-      <p class="lookup-hint">Use the reference shown on your booking confirmation.</p>
+      <p>Select one of your confirmed and paid bookings. Check-in is available only during the configured flight window.</p>
+      <button type="button" class="refresh-button" [disabled]="loading" (click)="loadMine()">{{loading?'Loading…':'Refresh bookings'}}</button>
     </section>
-    <div class="inline-message error" *ngIf="error" role="alert">{{ error }}</div>
-    <div class="inline-message success" *ngIf="notice" role="status">{{ notice }}</div>
-    <section class="booking-result" *ngIf="booking">
-      <div class="result-heading">
-        <div>
-          <span class="section-kicker">BOOKING FOUND</span>
-          <h2>{{ booking.pnrCode }}</h2>
-          <p>
-            {{ booking.bookingStatus }} · Booked {{ booking.bookingDate | date: 'd MMM y, HH:mm' }}
-          </p>
-        </div>
-        <strong>₹{{ booking.totalAmount | number: '1.2-2' }}</strong>
-      </div>
-      <div class="ticket-list">
-        <article class="ticket-row" *ngFor="let ticket of tickets; trackBy: trackTicket">
-          <div class="ticket-stamp">{{ ticket.flight?.flightNumber || 'TKT' }}</div>
-          <div class="ticket-copy">
-            <strong>{{ ticket.passenger?.firstName }} {{ ticket.passenger?.lastName }}</strong
-            ><span
-              >{{ ticket.flight?.departureAirport?.city }} →
-              {{ ticket.flight?.arrivalAirport?.city }}</span
-            ><small
-              >{{ ticket.flight?.departureDatetime | date: 'EEE, d MMM y · HH:mm' }} · Seat
-              {{ ticket.seat?.seatNumber }} · {{ ticket.ticketNumber }}</small
-            >
+    <div class="inline-message error" *ngIf="error" role="alert">{{error}}</div>
+    <div class="inline-message success" *ngIf="notice" role="status">{{notice}}</div>
+
+    <section class="my-checkin-bookings" aria-label="My bookings for check-in">
+      <h2>My bookings</h2>
+      <p *ngIf="loading" role="status">Loading your bookings…</p>
+      <p *ngIf="!loading && bookings.length===0">No bookings are connected to this account.</p>
+      <article class="booking-choice" *ngFor="let booking of bookings" [class.current]="selected?.bookingId===booking.bookingId">
+        <div class="booking-route"><strong>{{booking.pnr}}</strong><span>{{booking.flightNumber}} · {{booking.departureAirport}} → {{booking.arrivalAirport}}</span>
+          <small>{{booking.departureDatetime | date:'EEE, d MMM y · HH:mm'}} · {{booking.bookingStatus}}</small></div>
+        <div class="booking-eligibility" [class.ready]="booking.eligible">{{booking.eligibilityMessage}}</div>
+        <button type="button" (click)="selectBooking(booking)">{{selected?.bookingId===booking.bookingId?'Selected':'Select booking'}}</button>
+      </article>
+    </section>
+
+    <section class="booking-result" *ngIf="selected as booking">
+      <div class="result-heading"><div><span class="section-kicker">PASSENGERS</span><h2>{{booking.pnr}}</h2></div><span>{{booking.flightNumber}} · {{booking.departureAirport}} → {{booking.arrivalAirport}}</span></div>
+      <p class="eligibility-message" [class.ready]="booking.eligible">{{booking.eligibilityMessage}}</p>
+      <label class="passenger-checkin" *ngFor="let person of booking.passengers">
+        <input type="checkbox" [checked]="selectedTicketIds.has(person.ticketId)" [disabled]="!booking.eligible || (person.checkedIn && !!person.boardingPass) || saving" (change)="togglePassenger(person.ticketId)" />
+        <span><strong>{{person.passengerName}}</strong><small>{{person.ticketNumber}} · Seat {{person.seatNumber || 'unassigned'}}</small></span>
+        <span class="passenger-status">{{person.checkedIn?(person.boardingPass?'Checked in':'Checked in · pass needs issue'):booking.eligible?'Ready':'Unavailable'}}</span>
+      </label>
+      <button type="button" class="checkin-button" [disabled]="saving || !booking.eligible || !selectedTicketIds.size" (click)="checkInSelected()">
+        {{saving?'Checking in…':'Confirm check-in for selected passengers'}}
+      </button>
+    </section>
+
+    <section class="boarding-pass-list" *ngIf="passes.length">
+      <h2>Boarding passes</h2>
+      <article class="boarding-pass" *ngFor="let pass of passes" [class.print-target]="selectedPrintPass?.boardingPassId===pass.boardingPassId">
+        <div class="pass-top"><span class="section-kicker">AEROVISTA · DEMONSTRATION BOARDING PASS</span>
+          <button type="button" class="print-button no-print" (click)="printPass(pass)">Print boarding pass</button></div>
+        <div class="pass-main">
+          <div class="pass-content">
+            <h3>{{pass.passengerName}}</h3><p class="pass-flight-number">{{pass.flightNumber}} · PNR {{pass.pnr}}</p>
+            <div class="pass-route"><div><small>FROM</small><strong>{{pass.departureAirport}}</strong><span>{{pass.departureCity}}</span></div>
+              <div class="route-arrow">✈ <span>→</span></div><div><small>TO</small><strong>{{pass.arrivalAirport}}</strong><span>{{pass.arrivalCity}}</span></div></div>
+            <div class="pass-details"><div><small>DATE & DEPARTURE</small><strong>{{pass.departureDatetime | date:'d MMM y · HH:mm'}}</strong></div>
+              <div><small>SEAT</small><strong>{{pass.seatNumber || '—'}}</strong></div><div><small>TERMINAL</small><strong>{{pass.terminal}}</strong></div>
+              <div><small>GATE</small><strong>{{pass.boardingGate}}</strong></div><div><small>BOARDING PASS</small><strong>{{pass.boardingPassNumber}}</strong></div>
+              <div><small>CHECK-IN</small><strong>{{pass.checkInStatus}}</strong></div></div>
+            <p class="ticket-number">Ticket {{pass.ticketNumber}}</p>
           </div>
-          <div class="ticket-actions">
-            <span class="status-chip" [class.checked]="existingCheckin(ticket)">{{
-              existingCheckin(ticket)?.checkinStatus || ticket.ticketStatus
-            }}</span
-            ><button
-              class="checkin-button"
-              type="button"
-              *ngIf="!existingCheckin(ticket)"
-              [disabled]="savingId === ticket.ticketId"
-              (click)="checkIn(ticket)"
-            >
-              {{ savingId === ticket.ticketId ? 'Saving…' : 'Check in' }}</button
-            ><button
-              class="secondary-button"
-              type="button"
-              *ngIf="existingCheckin(ticket)"
-              (click)="showPass(ticket)"
-            >
-              Boarding pass
-            </button>
-          </div>
-        </article>
-      </div>
-    </section>
-    <section class="boarding-pass" *ngIf="boardingPass as ticket">
-      <div class="pass-top">
-        <span class="section-kicker">AEROVISTA · BOARDING PASS</span
-        ><button type="button" class="print-button no-print" (click)="printPass()">
-          Print boarding pass
-        </button>
-      </div>
-      <div class="pass-route">
-        <div>
-          <small>FROM</small><strong>{{ ticket.flight?.departureAirport?.airportCode }}</strong
-          ><span>{{ ticket.flight?.departureAirport?.city }}</span>
+          <div class="pass-qr"><img *ngIf="qrImages[pass.boardingPassNumber] as qr" [src]="qr" alt="Demo QR containing only the boarding pass identifier" />
+            <small>Demo identifier only<br />Not an airport credential</small></div>
         </div>
-        <div class="pass-flight">
-          <span>✈</span><i></i><small>{{ ticket.flight?.flightNumber }}</small>
-        </div>
-        <div>
-          <small>TO</small><strong>{{ ticket.flight?.arrivalAirport?.airportCode }}</strong
-          ><span>{{ ticket.flight?.arrivalAirport?.city }}</span>
-        </div>
-      </div>
-      <div class="pass-details">
-        <div>
-          <small>PASSENGER</small
-          ><strong>{{ ticket.passenger?.firstName }} {{ ticket.passenger?.lastName }}</strong>
-        </div>
-        <div>
-          <small>DATE</small
-          ><strong>{{ ticket.flight?.departureDatetime | date: 'd MMM y' }}</strong>
-        </div>
-        <div>
-          <small>DEPARTURE</small
-          ><strong>{{ ticket.flight?.departureDatetime | date: 'HH:mm' }}</strong>
-        </div>
-        <div>
-          <small>SEAT</small><strong>{{ ticket.seat?.seatNumber }}</strong>
-        </div>
-        <div>
-          <small>BOARDING GROUP</small
-          ><strong>{{ existingCheckin(ticket)?.boardingGroup || 'A' }}</strong>
-        </div>
-        <div>
-          <small>BOOKING</small><strong>{{ booking.pnrCode }}</strong>
-        </div>
-      </div>
-      <div class="pass-footer">
-        <span>Ticket {{ ticket.ticketNumber }}</span
-        ><span>Check-in record saved to the project backend</span>
-      </div>
-    </section>
-    <section class="checkin-note" *ngIf="!booking">
-      <span>ⓘ</span>
-      <p>
-        The backend stores check-in records and boarding group labels. Boarding gates, live flight
-        status and airline identity verification are not provided by this project API.
-      </p>
+      </article>
+      <p class="qr-notice">QR codes contain only the boarding-pass identifier and are for demonstration. They are not airport-verifiable credentials.</p>
     </section>
   </div>
 </main>

@@ -1,0 +1,135 @@
+<main class="history-page">
+  <div class="history-shell">
+    <a class="back-link" routerLink="/">← AeroVista home</a>
+    <header class="history-heading">
+      <span class="section-kicker">TRIP DETAILS</span>
+      <h1>My bookings</h1>
+      <p>Your account bookings and tickets, or search for one by PNR.</p>
+    </header>
+
+    <section class="booking-result" aria-label="Your bookings">
+      <h2>Your bookings</h2>
+      <p *ngIf="historyLoading" role="status">Loading your bookings…</p>
+      <p *ngIf="!historyLoading && myBookings.length === 0">
+        No bookings are linked to your account yet.
+      </p>
+      <p class="history-message error" *ngIf="boardingPassError" role="alert">{{boardingPassError}}</p>
+      <article class="traveler-row" *ngFor="let item of myBookings">
+        <div>
+          <small>PNR</small><strong>{{ item.pnrCode }}</strong>
+        </div>
+        <div>
+          <small>Flight</small><strong>{{ item.flight?.flightNumber || '—' }}</strong>
+        </div>
+        <div>
+          <small>Status</small><strong>{{ item.bookingStatus }}</strong>
+        </div>
+        <div>
+          <small>Total</small><strong>₹{{ item.totalAmount | number: '1.2-2' }}</strong>
+        </div>
+        <button type="button" (click)="pnr = item.pnrCode; lookup()">View details</button>
+        <section class="history-passes" *ngIf="passesFor(item.pnrCode) as passes">
+          <h3 *ngIf="passes.length">Boarding passes</h3>
+          <article class="history-pass" *ngFor="let pass of passes" [class.print-target]="selectedPrintPassId === pass.boardingPassId">
+            <div class="history-pass-header"><div><span class="section-kicker">AEROVISTA · DEMO BOARDING PASS</span><strong>{{pass.passengerName}}</strong>
+              <small>{{pass.flightNumber}} · PNR {{pass.pnr}} · {{pass.ticketNumber}}</small></div>
+              <button type="button" class="pass-print no-print" (click)="printPass(pass)">Print</button></div>
+            <div class="history-pass-route"><div><small>FROM</small><strong>{{pass.departureAirport}}</strong><span>{{pass.departureCity}}</span></div>
+              <span class="route-arrow">✈ →</span><div><small>TO</small><strong>{{pass.arrivalAirport}}</strong><span>{{pass.arrivalCity}}</span></div></div>
+            <div class="history-pass-details"><span>Departure <strong>{{pass.departureDatetime | date:'d MMM y · HH:mm'}}</strong></span>
+              <span>Seat <strong>{{pass.seatNumber || '—'}}</strong></span><span>Terminal <strong>{{pass.terminal}}</strong></span>
+              <span>Gate <strong>{{pass.boardingGate}}</strong></span><span>Pass <strong>{{pass.boardingPassNumber}}</strong></span>
+              <span>Status <strong>{{pass.checkInStatus}}</strong></span></div>
+            <div class="history-pass-qr"><img *ngIf="qrImages[pass.boardingPassNumber] as qr" [src]="qr" alt="Demo QR containing only the boarding pass identifier" />
+              <small>Demonstration identifier only · not an airport credential</small></div>
+          </article>
+        </section>
+      </article>
+    </section>
+
+    <form class="lookup-card" (ngSubmit)="lookup()">
+      <label for="pnr">Booking reference / PNR</label>
+      <div class="lookup-row">
+        <input
+          id="pnr"
+          name="pnr"
+          [(ngModel)]="pnr"
+          maxlength="32"
+          autocomplete="off"
+          required
+          placeholder="Enter your PNR"
+        />
+        <button type="submit" [disabled]="loading">
+          {{ loading ? 'Searching…' : 'Find booking' }}
+        </button>
+      </div>
+    </form>
+
+    <p class="history-message error" *ngIf="error" role="alert">{{ error }}</p>
+    <p class="history-message success" *ngIf="notice" role="status">{{ notice }}</p>
+
+    <section class="booking-result" *ngIf="booking as result">
+      <div class="result-heading">
+        <div>
+          <span class="section-kicker">{{ result.bookingStatus }}</span>
+          <h2>PNR {{ result.pnrCode }}</h2>
+        </div>
+        <strong>₹{{ result.totalAmount | number: '1.2-2' }}</strong>
+      </div>
+      <div class="result-flight" *ngIf="result.flight as flight">
+        <div>
+          <small>Flight</small><strong>{{ flight.flightNumber }}</strong>
+        </div>
+        <div>
+          <small>Departure</small
+          ><strong>{{ flight.departureCity }} ({{ flight.departureAirportCode }})</strong
+          ><span>{{ flight.departureDatetime | date: 'EEE, d MMM y · HH:mm' }}</span>
+        </div>
+        <div>
+          <small>Arrival</small
+          ><strong>{{ flight.arrivalCity }} ({{ flight.arrivalAirportCode }})</strong
+          ><span>{{ flight.arrivalDatetime | date: 'EEE, d MMM y · HH:mm' }}</span>
+        </div>
+      </div>
+      <h3>Travelers and tickets</h3>
+      <div class="traveler-row" *ngFor="let person of result.passengers">
+        <div>
+          <strong>{{ passengerName(person) }}</strong><small>{{ person.passengerType }}</small>
+        </div>
+        <div>
+          <small>Ticket</small><strong>{{ person.ticketNumber || '—' }}</strong>
+        </div>
+        <div>
+          <small>Seat</small><strong>{{ person.seatNumber || '—' }}</strong>
+        </div>
+        <div>
+          <small>Status</small><strong>{{ person.ticketStatus || result.bookingStatus }}</strong>
+        </div>
+      </div>
+
+      <section class="cancel-panel" *ngIf="result.bookingStatus.toLowerCase() === 'confirmed'">
+        <a [routerLink]="['/payment']" [queryParams]="{ pnr: result.pnrCode }"
+          >Continue to demo payment</a
+        >
+        <label for="cancellationReason">Cancellation reason</label>
+        <textarea
+          id="cancellationReason"
+          name="cancellationReason"
+          [(ngModel)]="cancellationReason"
+          rows="3"
+          required
+          [disabled]="cancelling"
+        ></textarea>
+        <p>Refunds are simulated only when a successful payment exists.</p>
+        <button
+          type="button"
+          class="cancel-button"
+          [disabled]="!cancellationReason.trim() || cancelling"
+          (click)="cancelBooking()"
+        >
+          {{ cancelling ? 'Cancelling…' : 'Cancel this booking' }}
+        </button>
+      </section>
+    </section>
+  </div>
+</main>

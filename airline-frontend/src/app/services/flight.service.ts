@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Flight } from '../models/flight.model';
+import { SeatAvailability } from '../models/entities.model';
 import { ApiService } from './api.service';
 
 @Injectable({ providedIn: 'root' })
@@ -9,6 +10,10 @@ export class FlightService {
 
   getAll(): Observable<Flight[]> {
     return this.api.list<Flight>('flights');
+  }
+
+  getSeatAvailability(flightId: number): Observable<SeatAvailability[]> {
+    return this.api.getPath<SeatAvailability[]>(`flights/${flightId}/seats`);
   }
 
   create(flight: Partial<Flight>): Observable<Flight> {

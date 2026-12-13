@@ -1,9 +1,20 @@
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
-import { ApiService } from '../../services/api.service';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { Subscription } from 'rxjs';
+import {
+  BookingDetails,
+  BookingRequest,
+  BookingTravelerInput,
+  SeatAvailability,
+} from '../../models/entities.model';
 import { Flight } from '../../models/flight.model';
-import { Airport } from '../../models/airport.model';
+import { FlightService } from '../../services/flight.service';
+import { BookingService } from '../../services/booking.service';
 import { updateViewWhenSettled } from '../../shared/async-view';
+
+interface TravelerForm extends Omit<BookingTravelerInput, 'seatId'> {
+  seatId: number | null;
+}
 
 @Component({
   selector: 'app-booking',
@@ -11,33 +22,31 @@ import { updateViewWhenSettled } from '../../shared/async-view';
   templateUrl: './booking.component.html',
   styleUrl: './booking.component.css',
 })
-export class BookingComponent implements OnInit {
-  private readonly api = inject(ApiService);
+export class BookingComponent implements OnInit, OnDestroy {
+  private readonly flightsApi = inject(FlightService);
+  private readonly bookingApi = inject(BookingService);
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private seatRequest?: Subscription;
+
   flights: Flight[] = [];
-  passengers: any[] = [];
-  seats: any[] = [];
-  tickets: any[] = [];
+  seats: SeatAvailability[] = [];
+  travelers: TravelerForm[] = [this.createTraveler()];
   flightId: number | null = null;
-  selectedPassengerIds: number[] = [];
-  selectedSeatIds: number[] = [];
   selectedFlight?: Flight;
+  assigningTravelerIndex = 0;
   loading = true;
   loadingSeats = false;
   saving = false;
-  paymentDemo = false;
-  paymentMethod = 'UPI';
-  fareAmount: number | null = null;
   error = '';
   seatError = '';
-  confirmation: any = null;
+  confirmation: BookingDetails | null = null;
   completed = false;
+  readonly maxDate = this.localDateValue();
 
   ngOnInit(): void {
     updateViewWhenSettled(
-      this.api.list<Flight>('flights'),
+      this.flightsApi.getAll(),
       this.changeDetector,
       () => (this.loading = false),
     ).subscribe({
@@ -48,13 +57,12 @@ export class BookingComponent implements OnInit {
         const id = Number(this.route.snapshot.queryParamMap.get('flightId'));
         if (id) this.chooseFlight(id);
       },
-      error: () => {
-        this.error = 'Flights could not be loaded. Start the backend and retry.';
+      error: (err) => {
+        this.error = this.apiError(
+          err,
+          'Flights could not be loaded. Start the backend and retry.',
+        );
       },
-    });
-    updateViewWhenSettled(this.api.list('passengers'), this.changeDetector).subscribe({
-      next: (rows) => (this.passengers = rows ?? []),
-      error: () => (this.error = 'Passenger records could not be loaded.'),
     });
     this.route.queryParamMap.subscribe((params) => {
       const id = Number(params.get('flightId'));
@@ -62,88 +70,134 @@ export class BookingComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.seatRequest?.unsubscribe();
+  }
+
   chooseFlight(id: number | null): void {
     this.flightId = id;
     this.selectedFlight = this.flights.find((flight) => Number(flight.flightId) === Number(id));
-    this.selectedSeatIds = [];
+    this.seatRequest?.unsubscribe();
     this.seats = [];
-    this.tickets = [];
+    this.travelers = this.travelers.map((traveler) => ({ ...traveler, seatId: null }));
     this.seatError = '';
-    if (!this.selectedFlight) return;
+    if (!this.selectedFlight) {
+      this.loadingSeats = false;
+      return;
+    }
+
     this.loadingSeats = true;
-    const aircraftId = Number(this.selectedFlight.aircraft?.aircraftId);
-    let loadedSeats = false;
-    let loadedTickets = false;
-    updateViewWhenSettled(this.api.list('seats'), this.changeDetector).subscribe({
-      next: (rows) => {
-        this.seats = (rows ?? [])
-          .filter((seat: any) => Number(seat.aircraft?.aircraftId) === aircraftId)
-          .sort((a: any, b: any) =>
-            String(a.seatNumber).localeCompare(String(b.seatNumber), undefined, { numeric: true }),
-          );
-        loadedSeats = true;
-        this.seatDataReady(loadedSeats, loadedTickets);
+    this.seatRequest = updateViewWhenSettled(
+      this.flightsApi.getSeatAvailability(this.selectedFlight.flightId),
+      this.changeDetector,
+      () => (this.loadingSeats = false),
+    ).subscribe({
+      next: (seats) => {
+        this.seats = seats ?? [];
+        this.assigningTravelerIndex = this.firstUnassignedTraveler();
       },
-      error: () => {
-        this.seatError =
-          'Seat inventory could not be loaded. Booking is paused to avoid assigning a seat blindly.';
-        this.loadingSeats = false;
-      },
-    });
-    updateViewWhenSettled(this.api.list('tickets'), this.changeDetector).subscribe({
-      next: (rows) => {
-        this.tickets = (rows ?? []).filter(
-          (ticket: any) => Number(ticket.flight?.flightId) === Number(id),
+      error: (err) => {
+        this.seatError = this.apiError(
+          err,
+          'Seat inventory could not be loaded. Booking is paused to avoid assigning a seat blindly.',
         );
-        loadedTickets = true;
-        this.seatDataReady(loadedSeats, loadedTickets);
-      },
-      error: () => {
-        this.seatError =
-          'Occupied seats could not be verified from ticket records. Booking is paused for safety.';
-        this.loadingSeats = false;
       },
     });
   }
-  private seatDataReady(seatsReady: boolean, ticketsReady: boolean): void {
-    if (seatsReady && ticketsReady) this.loadingSeats = false;
+
+  addTraveler(): void {
+    if (this.travelers.length >= 9) return;
+    this.travelers = [...this.travelers, this.createTraveler()];
+    this.assigningTravelerIndex = this.travelers.length - 1;
   }
-  togglePassenger(id: number): void {
-    this.selectedPassengerIds = this.selectedPassengerIds.includes(id)
-      ? this.selectedPassengerIds.filter((item) => item !== id)
-      : [...this.selectedPassengerIds, id];
+
+  removeTraveler(index: number): void {
+    if (this.travelers.length <= 1) return;
+    this.travelers = this.travelers.filter((_, itemIndex) => itemIndex !== index);
+    this.assigningTravelerIndex = Math.min(this.assigningTravelerIndex, this.travelers.length - 1);
   }
-  toggleSeat(id: number): void {
-    if (this.isOccupied(id)) return;
-    this.selectedSeatIds = this.selectedSeatIds.includes(id)
-      ? this.selectedSeatIds.filter((item) => item !== id)
-      : [...this.selectedSeatIds, id];
+
+  assignSeatToTraveler(index: number): void {
+    this.assigningTravelerIndex = index;
   }
-  isOccupied(seatId: number): boolean {
-    return this.tickets.some((ticket) => Number(ticket.seat?.seatId) === Number(seatId));
+
+  toggleSeat(seatId: number): void {
+    const seat = this.seats.find((item) => item.seatId === seatId);
+    if (!seat || !seat.available || !this.travelers.length) return;
+    const alreadyAssigned = this.travelers.findIndex((traveler) => traveler.seatId === seatId);
+    if (alreadyAssigned === this.assigningTravelerIndex) {
+      this.setTravelerSeat(alreadyAssigned, null);
+      return;
+    }
+    if (alreadyAssigned >= 0) return;
+
+    let targetIndex = this.assigningTravelerIndex;
+    if (this.travelers[targetIndex]?.seatId !== null) targetIndex = this.firstUnassignedTraveler();
+    if (targetIndex < 0) {
+      this.error = 'Each traveler already has a seat. Choose a traveler to change their seat.';
+      return;
+    }
+    this.setTravelerSeat(targetIndex, seatId);
+    const next = this.firstUnassignedTraveler();
+    if (next >= 0) this.assigningTravelerIndex = next;
   }
+
   isSelected(seatId: number): boolean {
-    return this.selectedSeatIds.includes(Number(seatId));
+    return this.travelers.some((traveler) => traveler.seatId === seatId);
   }
-  airportName(airport?: Airport): string {
+
+  isSeatOccupied(seat: SeatAvailability): boolean {
+    return !seat.available;
+  }
+
+  assignedSeat(traveler: TravelerForm): string {
+    return (
+      this.seats.find((seat) => seat.seatId === traveler.seatId)?.seatNumber ?? 'Choose a seat'
+    );
+  }
+
+  passengerName(passenger: {
+    firstName: string;
+    middleName?: string | null;
+    lastName: string;
+  }): string {
+    return [passenger.firstName, passenger.middleName, passenger.lastName]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  get totalAmount(): number {
+    return Number(this.selectedFlight?.baseFare ?? 0) * this.travelers.length;
+  }
+
+  get assignedSeatCount(): number {
+    return this.travelers.filter((traveler) => traveler.seatId !== null).length;
+  }
+
+  get canConfirm(): boolean {
+    if (
+      !this.selectedFlight ||
+      this.loading ||
+      this.loadingSeats ||
+      this.seatError ||
+      this.saving
+    ) {
+      return false;
+    }
+    if (!this.selectedFlight.baseFare || this.selectedFlight.baseFare <= 0) return false;
+    if (this.travelers.some((traveler) => traveler.seatId === null)) return false;
+    return this.travelers.every((traveler) => this.isValidTraveler(traveler));
+  }
+
+  airportName(airport?: Flight['departureAirport']): string {
     return airport ? `${airport.city || airport.airportName} (${airport.airportCode})` : '—';
   }
+
   formatDuration(minutes?: number | null): string {
     if (minutes == null || minutes < 0) return '—';
     const hrs = Math.floor(minutes / 60);
     const mins = minutes % 60;
     return hrs ? `${hrs}h ${mins}m` : `${mins}m`;
-  }
-  passengerName(passenger: any): string {
-    return [passenger?.firstName, passenger?.middleName, passenger?.lastName]
-      .filter(Boolean)
-      .join(' ');
-  }
-  passengerById(id: number): any {
-    return this.passengers.find((person) => Number(person.passengerId) === Number(id));
-  }
-  get selectedSeats(): any[] {
-    return this.seats.filter((seat) => this.selectedSeatIds.includes(Number(seat.seatId)));
   }
 
   submitBooking(): void {
@@ -152,151 +206,112 @@ export class BookingComponent implements OnInit {
       this.error = 'Select a flight to continue.';
       return;
     }
-    if (!this.selectedPassengerIds.length) {
-      this.error = 'Select at least one passenger.';
+    if (!this.selectedFlight.baseFare || this.selectedFlight.baseFare <= 0) {
+      this.error = 'This flight does not have a valid stored fare yet.';
       return;
     }
-    if (this.selectedSeatIds.length !== this.selectedPassengerIds.length) {
-      this.error = `Choose one available seat for each passenger (${this.selectedPassengerIds.length} needed).`;
+    if (!this.travelers.every((traveler) => this.isValidTraveler(traveler))) {
+      this.error = 'Complete each traveler’s name, date of birth, email and phone number.';
       return;
     }
-    if (this.fareAmount === null || this.fareAmount < 0) {
-      this.error = 'Enter the fare amount for this booking.';
+    if (this.travelers.some((traveler) => traveler.seatId === null)) {
+      this.error = 'Assign a different available seat to every traveler.';
       return;
     }
     if (this.loadingSeats || this.seatError) {
       this.error = this.seatError || 'Wait for seat availability to finish loading.';
       return;
     }
-    const pnr = this.makeCode(6);
-    const bookingPayload = {
-      pnrCode: pnr,
-      bookingDate: this.localDateTime(),
-      bookingStatus: 'Confirmed',
-      totalAmount: Number(this.fareAmount) * this.selectedPassengerIds.length,
+
+    const request: BookingRequest = {
+      flightId: this.selectedFlight.flightId,
+      passengers: this.travelers.map((traveler) => ({
+        seatId: traveler.seatId!,
+        firstName: traveler.firstName.trim(),
+        middleName: traveler.middleName?.trim() || undefined,
+        lastName: traveler.lastName.trim(),
+        dateOfBirth: traveler.dateOfBirth,
+        gender: traveler.gender || undefined,
+        email: traveler.email.trim(),
+        phoneNumber: traveler.phoneNumber.trim(),
+        passportNumber: traveler.passportNumber?.trim() || undefined,
+        passengerType: traveler.passengerType,
+      })),
     };
+
     this.saving = true;
-    this.completed = false;
     updateViewWhenSettled(
-      this.api.create('bookings', bookingPayload),
+      this.bookingApi.confirm(request),
       this.changeDetector,
+      () => (this.saving = false),
     ).subscribe({
-      next: (booking) => {
-        this.confirmation = {
-          booking,
-          passengers: this.selectedPassengerIds.map((id) => this.passengerById(id)),
-          flight: this.selectedFlight,
-          tickets: [],
-          stage: 'Booking created',
-        };
-        this.createPassengerLinks(booking, pnr, 0);
+      next: (confirmation) => {
+        this.confirmation = confirmation;
+        this.completed = true;
       },
       error: (err) => {
-        this.error = this.apiError(err, 'Booking could not be created.');
-        this.saving = false;
-      },
-    });
-  }
-  private createPassengerLinks(booking: any, pnr: string, index: number): void {
-    if (index >= this.selectedPassengerIds.length) {
-      this.createTickets(booking, pnr, 0);
-      return;
-    }
-    const passengerId = this.selectedPassengerIds[index];
-    updateViewWhenSettled(
-      this.api.createBookingPassenger({
-        booking: { bookingId: booking.bookingId },
-        passenger: { passengerId },
-        passengerSequence: index + 1,
-        passengerType: 'Adult',
-        specialRequest: null,
-      }),
-      this.changeDetector,
-    ).subscribe({
-      next: () => {
-        this.createPassengerLinks(booking, pnr, index + 1);
-      },
-      error: (err) => {
-        this.partialFailure(
-          'Booking saved but passenger information could not be fully linked',
+        this.error = this.apiError(
           err,
-          index,
+          'Booking could not be completed. Your request was rolled back.',
         );
       },
     });
   }
-  private createTickets(booking: any, pnr: string, index: number): void {
-    if (index >= this.selectedPassengerIds.length) {
-      if (this.paymentDemo) {
-        this.createDemoPayment(booking, pnr);
-        return;
-      }
-      this.finishBooking();
-      return;
-    }
-    const passengerId = this.selectedPassengerIds[index];
-    const seatId = this.selectedSeatIds[index];
-    const payload = {
-      booking: { bookingId: booking.bookingId },
-      passenger: { passengerId },
-      flight: { flightId: this.selectedFlight!.flightId },
-      seat: { seatId },
-      ticketNumber: `AV-${pnr}-${index + 1}`,
-      issueDate: this.localDateTime(),
-      ticketStatus: 'Issued',
-      fareAmount: Number(this.fareAmount),
+
+  printConfirmation(): void {
+    window.print();
+  }
+
+  trackById(_: number, item: any): number {
+    return Number(item.flightId ?? item.seatId);
+  }
+
+  private createTraveler(): TravelerForm {
+    return {
+      seatId: null,
+      firstName: '',
+      middleName: '',
+      lastName: '',
+      dateOfBirth: '',
+      gender: '',
+      email: '',
+      phoneNumber: '',
+      passportNumber: '',
+      passengerType: 'Adult',
     };
-    updateViewWhenSettled(this.api.create('tickets', payload), this.changeDetector).subscribe({
-      next: (ticket) => {
-        this.confirmation.tickets.push(ticket);
-        this.createTickets(booking, pnr, index + 1);
-      },
-      error: (err) => {
-        this.partialFailure(
-          'Booking and passenger links were saved, but ticket creation stopped',
-          err,
-          index,
-        );
-      },
-    });
   }
-  private createDemoPayment(booking: any, pnr: string): void {
-    updateViewWhenSettled(
-      this.api.create('payments', {
-        booking: { bookingId: booking.bookingId },
-        paymentDate: this.localDateTime(),
-        paymentAmount: Number(this.fareAmount) * this.selectedPassengerIds.length,
-        paymentMethod: this.paymentMethod,
-        paymentStatus: 'Demo only',
-        transactionReference: `DEMO-${pnr}`,
-      }),
-      this.changeDetector,
-    ).subscribe({
-      next: () => {
-        this.confirmation.demoPayment = true;
-        this.finishBooking();
-      },
-      error: (err) => {
-        this.error = `Booking and tickets are saved. The demo payment record could not be saved: ${this.apiError(err, 'request failed')}`;
-        this.finishBooking(false);
-      },
-    });
+
+  private localDateValue(): string {
+    const date = new Date();
+    date.setDate(date.getDate() - 1);
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
   }
-  private finishBooking(showSuccess = true): void {
-    this.saving = false;
-    this.completed = true;
-    this.confirmation.stage =
-      this.confirmation.tickets.length === this.selectedPassengerIds.length
-        ? 'Booking and tickets saved'
-        : 'Booking saved';
-    if (showSuccess) this.error = '';
+
+  private setTravelerSeat(index: number, seatId: number | null): void {
+    this.travelers = this.travelers.map((traveler, itemIndex) =>
+      itemIndex === index ? { ...traveler, seatId } : traveler,
+    );
   }
-  private partialFailure(message: string, err: any, index: number): void {
-    this.saving = false;
-    this.completed = true;
-    this.confirmation.stage = message;
-    this.error = `${message}. ${index ? `${index} passenger record(s) completed before the error. ` : ''}${this.apiError(err, 'Check the backend response')}`;
+
+  private firstUnassignedTraveler(): number {
+    return this.travelers.findIndex((traveler) => traveler.seatId === null);
   }
+
+  private isValidTraveler(traveler: TravelerForm): boolean {
+    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(traveler.email.trim());
+    const phoneValid = /^\+?[0-9][0-9 ()-]{6,19}$/.test(traveler.phoneNumber.trim());
+    return !!(
+      traveler.firstName.trim() &&
+      traveler.lastName.trim() &&
+      traveler.dateOfBirth &&
+      traveler.dateOfBirth <= this.maxDate &&
+      emailValid &&
+      phoneValid
+    );
+  }
+
   private apiError(err: any, fallback: string): string {
     if (err instanceof Error) return err.message;
     return (
@@ -305,19 +320,5 @@ export class BookingComponent implements OnInit {
         ? 'Backend is unreachable at http://localhost:8081.'
         : `${fallback}${err?.status ? ` (HTTP ${err.status})` : ''}`)
     );
-  }
-  private localDateTime(): string {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  }
-  private makeCode(length: number): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const bytes = new Uint8Array(length);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => chars[byte % chars.length]).join('');
-  }
-  trackById(_: number, item: any): number {
-    return Number(item.flightId ?? item.passengerId ?? item.seatId);
   }
 }

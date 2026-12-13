@@ -332,8 +332,13 @@ public class DemoDataSeeder implements ApplicationRunner {
                 flight.departureDatetime = departure;
                 flight.arrivalDatetime = departure.plusMinutes(route.durationMinutes());
                 flight.flightStatus = i % 9 == 0 ? "Delayed" : "Scheduled";
+                flight.baseFare = demoFare(route, i);
                 flight = flightRepository.save(flight);
                 byFlightNumber.put(flightNumber, flight);
+            } else if (flight.baseFare == null) {
+                // Safe upgrade for flights seeded before the stored fare field existed.
+                flight.baseFare = demoFare(route, i);
+                flight = flightRepository.save(flight);
             }
             result.add(flight);
         }
@@ -439,6 +444,11 @@ public class DemoDataSeeder implements ApplicationRunner {
             Flight flight = flights.get(bookingIndex);
             String number = String.format("ARMS-DEMO-TKT-%04d", i + 1);
             Ticket ticket = byNumber.get(number);
+            if (ticket != null && "Cancelled".equalsIgnoreCase(ticket.ticketStatus) && ticket.seat != null) {
+                if (ticket.seatNumberSnapshot == null) ticket.seatNumberSnapshot = ticket.seat.seatNumber;
+                ticket.seat = null;
+                ticketRepository.save(ticket);
+            }
             if (ticket == null) {
                 List<Seat> planeSeats = required(seatsByAircraft.get(flight.aircraft.aircraftId), "Seats for aircraft " + flight.aircraft.registrationNumber);
                 Set<Long> usedForFlight = new HashSet<>();
@@ -451,8 +461,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                 ticket.booking = link.booking;
                 ticket.passenger = link.passenger;
                 ticket.flight = flight;
-                ticket.seat = seat;
+                ticket.seat = "Cancelled".equalsIgnoreCase(link.booking.bookingStatus) ? null : seat;
                 ticket.ticketNumber = number;
+                ticket.seatNumberSnapshot = seat.seatNumber;
                 ticket.issueDate = link.booking.bookingDate == null
                         ? seededAt.minusDays(1)
                         : link.booking.bookingDate.plusMinutes(15);
@@ -647,6 +658,10 @@ public class DemoDataSeeder implements ApplicationRunner {
 
     private static BigDecimal amount(double value) {
         return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal demoFare(RouteSpec route, int index) {
+        return amount(2800 + route.durationMinutes() * 6L + (index % 4) * 375L);
     }
 
     private static double value(BigDecimal value) {

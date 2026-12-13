@@ -11,6 +11,7 @@
           Manage the records behind every journey. Changes are saved directly through the connected
           airline API.
         </p>
+        <a class="checkin-ops-link" routerLink="/admin/check-ins">Open check-in operations <span aria-hidden="true">→</span></a>
       </div>
       <div class="admin-orbit" aria-hidden="true"><span>✈</span></div>
     </section>
@@ -19,6 +20,10 @@
       ><button type="button" (click)="loadOverview()">Retry</button>
     </div>
     <section class="overview-grid" aria-label="Database overview">
+      <article><span>Total payments</span><strong>{{ payments.length }}</strong><small>Payment attempts</small></article>
+      <article><span>Successful</span><strong>{{ successfulPayments }}</strong><small>Completed demo charges</small></article>
+      <article><span>Failed / pending</span><strong>{{ failedPayments }} / {{ pendingPayments }}</strong><small>Demo attempts</small></article>
+      <article><span>Total refunded</span><strong>₹{{ refundedTotal | number:'1.0-2' }}</strong><small>Recorded refund amounts</small></article>
       <article>
         <span>Scheduled flights</span><strong>{{ loading ? '…' : count('flights') }}</strong
         ><small>From flight records</small>
@@ -117,9 +122,8 @@
     <aside class="admin-limit">
       <span>ⓘ</span>
       <p>
-        <strong>Demo access notice</strong><br />This admin workspace has no authentication or role
-        restrictions because the backend does not provide them. CRUD changes are sent to the project
-        database.
+        <strong>Admin demo account</strong><br />This workspace uses ADMIN role authorization. Keep
+        its configured credentials private; CRUD changes are sent to the project database.
       </p>
     </aside>
   </div>

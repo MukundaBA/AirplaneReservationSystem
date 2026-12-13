@@ -5,10 +5,12 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.math.BigDecimal;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.Column;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -47,6 +49,9 @@ public class Flight {
     public Terminal arrivalTerminal;
 
     public String flightNumber;
+
+    @Column(precision = 12, scale = 2)
+    public BigDecimal baseFare;
 
     public LocalDateTime departureDatetime;
     public LocalDateTime arrivalDatetime;

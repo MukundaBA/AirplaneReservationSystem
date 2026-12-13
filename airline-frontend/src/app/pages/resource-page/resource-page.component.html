@@ -3,7 +3,7 @@
     <div class="workspace-top">
       <a [routerLink]="adminMode ? '/admin' : '/'" class="back-link"
         >← {{ adminMode ? 'Admin workspace' : 'Home' }}</a
-      ><span class="access-note" *ngIf="adminMode">Project demo · no authentication</span>
+      ><span class="access-note" *ngIf="adminMode">Administrator access · project demo</span>
     </div>
     <section class="page-heading">
       <div>
@@ -16,8 +16,9 @@
       </button>
     </section>
     <div class="notice error-notice" *ngIf="error" role="alert">
-      <span>{{ error }}</span
-      ><button type="button" (click)="error = ''" aria-label="Dismiss">×</button>
+      <span>{{ error }}</span><button type="button" (click)="error = ''" aria-label="Dismiss">
+        ×
+      </button>
     </div>
     <div class="notice success-notice" *ngIf="notice" role="status">{{ notice }}</div>
     <aside class="scope-note" *ngIf="c.key === 'payments'">
@@ -54,6 +55,7 @@
               [name]="field.key"
               [(ngModel)]="form[field.key]"
               [required]="field.required ?? false"
+              [disabled]="field.readonly ?? false"
             >
               <option value="">
                 {{ field.optional ? 'None' : 'Choose ' + field.label.toLowerCase() }}
@@ -71,6 +73,7 @@
               [name]="field.key"
               [(ngModel)]="form[field.key]"
               [required]="field.required ?? false"
+              [disabled]="field.readonly ?? false"
             >
               <option value="">Choose {{ field.label.toLowerCase() }}</option>
               <option *ngFor="let option of field.options" [value]="option">{{ option }}</option>
@@ -81,6 +84,7 @@
               [name]="field.key"
               [(ngModel)]="form[field.key]"
               [required]="field.required ?? false"
+              [disabled]="field.readonly ?? false"
               rows="3"
             ></textarea>
             <input
@@ -90,6 +94,7 @@
               [type]="field.kind === 'list' ? 'text' : inputType(field)"
               [(ngModel)]="form[field.key]"
               [required]="field.required ?? false"
+              [disabled]="field.readonly ?? false"
               [step]="field.kind === 'number' ? 'any' : null"
               [min]="field.key === 'manufacturingYear' ? 1900 : field.kind === 'number' ? 0 : null"
               [placeholder]="field.kind === 'list' ? 'Enter values separated by commas' : ''"
@@ -100,8 +105,10 @@
         <div class="form-actions">
           <button class="secondary-button" type="button" (click)="cancelForm()">Cancel</button
           ><button class="primary-button" type="submit" [disabled]="recordForm.invalid || saving">
-            <span *ngIf="!saving">{{ editing ? 'Save changes' : 'Create record' }}</span
-            ><span *ngIf="saving">Saving…</span>
+            <span *ngIf="!saving">{{ editing ? 'Save changes' : 'Create record' }}</span><span
+              *ngIf="saving"
+              >Saving…</span
+            >
           </button>
         </div>
       </form>
@@ -115,7 +122,10 @@
         <div>
           <span class="section-kicker">CANCELLATION REQUEST</span>
           <h2>Cancel booking {{ cancellationTarget.pnrCode }}</h2>
-          <p>This creates a refund request and then updates the booking status.</p>
+          <p>
+            This cancels its tickets and releases their assigned seats. Refund calculations are not
+            part of this stage.
+          </p>
         </div>
         <button
           class="icon-button"
@@ -137,20 +147,6 @@
               rows="3"
               required
             ></textarea>
-          </div>
-          <div class="form-field">
-            <label for="refundAmount">Refund amount (optional)</label
-            ><input
-              id="refundAmount"
-              name="refundAmount"
-              type="number"
-              min="0"
-              step="0.01"
-              [(ngModel)]="refundAmount"
-            /><small
-              >Enter only an amount agreed for this demo. No refund is calculated or
-              transferred.</small
-            >
           </div>
         </div>
         <div class="form-actions">

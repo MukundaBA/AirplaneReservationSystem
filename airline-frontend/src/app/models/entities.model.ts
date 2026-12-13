@@ -65,11 +65,66 @@ export interface Ticket {
   booking: Pick<Booking, 'bookingId'>;
   passenger: Pick<Passenger, 'passengerId'>;
   flight: Pick<Flight, 'flightId'>;
-  seat: Pick<Seat, 'seatId'>;
+  seat?: Pick<Seat, 'seatId'> | null;
+  seatNumberSnapshot?: string | null;
   ticketNumber?: string | null;
   issueDate?: string | null;
   ticketStatus?: string | null;
   fareAmount?: number | null;
+}
+
+export interface BookingTravelerInput {
+  seatId: number;
+  firstName: string;
+  middleName?: string;
+  lastName: string;
+  dateOfBirth: string;
+  gender?: string;
+  email: string;
+  phoneNumber: string;
+  passportNumber?: string;
+  passengerType: 'Adult' | 'Child' | 'Infant';
+}
+
+export interface BookingRequest {
+  flightId: number;
+  passengers: BookingTravelerInput[];
+}
+
+export interface SeatAvailability extends Seat {
+  aircraftId: number;
+  available: boolean;
+}
+
+export interface BookingDetails {
+  bookingId: number;
+  pnrCode: string;
+  bookingDate: string;
+  bookingStatus: string;
+  totalAmount: number;
+  flight: {
+    flightId: number;
+    flightNumber: string;
+    departureAirportCode: string;
+    departureCity: string;
+    arrivalAirportCode: string;
+    arrivalCity: string;
+    departureDatetime: string;
+    arrivalDatetime: string;
+    baseFare: number;
+  } | null;
+  passengers: {
+    passengerId: number;
+    firstName: string;
+    middleName?: string | null;
+    lastName: string;
+    passengerType: string;
+    ticketId?: number | null;
+    ticketNumber?: string | null;
+    ticketStatus?: string | null;
+    seatNumber?: string | null;
+    fareAmount?: number | null;
+  }[];
 }
 
 export interface Payment {

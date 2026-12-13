@@ -1,4 +1,6 @@
-:host { display: block; }
+:host {
+  display: block;
+}
 .site-header {
   position: relative;
   z-index: 5;
@@ -14,28 +16,167 @@
   justify-content: space-between;
   gap: 28px;
 }
-.brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; color: #10233f; }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  color: #10233f;
+}
 .brand-mark {
-  width: 39px; height: 39px; display: grid; place-items: center;
-  border-radius: 12px; background: #eaf2ff;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #eaf2ff;
 }
-.brand-mark svg { width: 25px; height: 25px; fill: #2159a8; }
-.brand-name { font-size: 17px; letter-spacing: .12em; font-weight: 850; }
-.brand-name span { color: #ef8757; }
-.main-nav { display: flex; align-items: center; gap: 22px; }
-.main-nav a { color: #687487; text-decoration: none; font-size: 13px; font-weight: 650; transition: color .2s ease; }
-.main-nav a:hover, .main-nav a.active { color: #1c4d8f; }
+.brand-mark svg {
+  width: 25px;
+  height: 25px;
+  fill: #2159a8;
+}
+.brand-name {
+  font-size: 17px;
+  letter-spacing: 0.12em;
+  font-weight: 850;
+}
+.brand-name span {
+  color: #ef8757;
+}
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.main-nav a {
+  color: #687487;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 650;
+  transition: color 0.2s ease;
+}
+.main-nav a:hover,
+.main-nav a.active {
+  color: #1c4d8f;
+}
+.account-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
+.account-name {
+  max-width: 150px;
+  overflow: hidden;
+  color: #526477;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-actions a,
+.account-actions button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 11px;
+  border: 1px solid #d9e3e9;
+  border-radius: 9px;
+  background: #fff;
+  color: #174b68;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+.account-actions a:hover {
+  border-color: #0b7d89;
+  background: #eff9fa;
+  color: #075d67;
+}
+.account-actions button {
+  border-color: transparent;
+  background: #edf3f6;
+  color: #526477;
+}
+.account-actions button:hover {
+  border-color: #f0d2d0;
+  background: #fff3f2;
+  color: #a3312b;
+}
+.account-actions a:focus-visible,
+.account-actions button:focus-visible {
+  outline: 3px solid rgba(8, 126, 139, 0.25);
+  outline-offset: 2px;
+}
 .header-cta {
-  display: inline-flex; gap: 14px; align-items: center; text-decoration: none;
-  color: #fff; background: #173f75; border-radius: 8px; padding: 12px 16px;
-  font-size: 12px; font-weight: 750; transition: background .2s ease, transform .2s ease;
+  display: inline-flex;
+  gap: 14px;
+  align-items: center;
+  text-decoration: none;
+  color: #fff;
+  background: #173f75;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 750;
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
 }
-.header-cta:hover { background: #245b9e; transform: translateY(-1px); }
+.header-cta:hover {
+  background: #245b9e;
+  transform: translateY(-1px);
+}
 @media (max-width: 680px) {
-  .header-inner { width: min(100% - 24px, 1180px); min-height: 68px; gap: 10px; flex-wrap: wrap; padding: 10px 0; }
-  .brand-name { font-size: 13px; }
-  .main-nav { order: 2; width: 100%; overflow-x: auto; gap: 20px; padding: 3px 0; scrollbar-width: none; }
-  .main-nav::-webkit-scrollbar { display: none; }
-  .main-nav a { flex: none; font-size: 11px; }
-  .header-cta { display: none; }
+  .header-inner {
+    width: min(100% - 24px, 1180px);
+    min-height: 68px;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+  }
+  .brand-name {
+    font-size: 13px;
+  }
+  .main-nav {
+    order: 2;
+    width: 100%;
+    overflow-x: auto;
+    gap: 20px;
+    padding: 3px 0;
+    scrollbar-width: none;
+  }
+  .main-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .main-nav a {
+    flex: none;
+    font-size: 11px;
+  }
+  .account-actions {
+    order: 1;
+    margin-left: auto;
+  }
+  .account-name {
+    max-width: 92px;
+    font-size: 11px;
+  }
+  .account-actions a,
+  .account-actions button {
+    min-height: 34px;
+    padding: 7px 9px;
+    font-size: 11px;
+  }
+  .header-cta {
+    display: none;
+  }
 }

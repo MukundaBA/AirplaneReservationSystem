@@ -1,0 +1,134 @@
+<main class="payment-page">
+  <div class="payment-shell">
+    <a class="back-link" routerLink="/my-bookings">← Booking details</a>
+    <header class="payment-heading">
+      <span class="eyebrow">SECURE DEMONSTRATION FLOW</span>
+      <h1>Demo payment</h1>
+      <p>Simulated only. Never enter card numbers, CVV, UPI PINs, or bank credentials.</p>
+    </header>
+
+    <section class="lookup-card" aria-labelledby="lookup-title">
+      <h2 id="lookup-title">Find booking</h2>
+      <form class="lookup-form" (ngSubmit)="lookup()">
+        <label for="booking-pnr">Booking PNR</label>
+        <div class="lookup-controls">
+          <input
+            id="booking-pnr"
+            name="pnr"
+            [(ngModel)]="pnr"
+            autocomplete="off"
+            placeholder="Enter your booking reference"
+            required
+          />
+          <button type="submit" [disabled]="lookupLoading || paying">
+            {{ lookupLoading ? 'Finding booking…' : 'Find booking' }}
+          </button>
+        </div>
+      </form>
+      <p class="loading-message" *ngIf="lookupLoading" role="status">Looking up booking…</p>
+      <p class="error-message" *ngIf="lookupError" role="alert">{{ lookupError }}</p>
+    </section>
+
+    <section class="booking-card" *ngIf="booking as found" aria-labelledby="booking-title">
+      <div class="card-heading">
+        <div>
+          <span class="eyebrow">BOOKING SUMMARY</span>
+          <h2 id="booking-title">{{ found.pnrCode }}</h2>
+        </div>
+        <span class="status-pill">{{ found.bookingStatus }}</span>
+      </div>
+      <p class="route">
+        {{ found.flight?.departureAirportCode || '—' }} <span>→</span>
+        {{ found.flight?.arrivalAirportCode || '—' }}
+      </p>
+      <p>
+        {{ found.flight?.flightNumber || 'Flight details unavailable' }} ·
+        {{ found.passengers?.length || 0 }} traveler(s)
+      </p>
+      <p class="amount">
+        Payable <strong>₹{{ found.totalAmount | number: '1.2-2' }}</strong>
+      </p>
+      <p class="history" *ngIf="payments.length">
+        {{ payments.length }} payment attempt(s) · Latest: {{ payments[0].status }}
+      </p>
+
+      <div class="payment-controls">
+        <label for="payment-method">Payment method</label>
+        <select id="payment-method" name="method" [(ngModel)]="method" [disabled]="paying">
+          <option>Credit Card</option>
+          <option>Debit Card</option>
+          <option>UPI</option>
+          <option>Net Banking</option>
+        </select>
+        <label class="confirm-label"
+          ><input type="checkbox" name="confirm" [(ngModel)]="confirmed" [disabled]="paying" /> I
+          understand this is a simulated demo payment.</label
+        >
+        <div class="payment-actions">
+          <button type="button" [disabled]="paying || !confirmed" (click)="pay('SUCCESS')">
+            {{ paying ? 'Processing…' : 'Simulate Demo Success' }}
+          </button>
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="paying || !confirmed"
+            (click)="pay('FAILED')"
+          >
+            Simulate Demo Failure
+          </button>
+        </div>
+        <p class="loading-message" *ngIf="paying" role="status">Processing simulated payment…</p>
+        <p class="error-message" *ngIf="paymentError" role="alert">{{ paymentError }}</p>
+      </div>
+    </section>
+
+    <section
+      class="receipt-card"
+      *ngIf="receipt as payment"
+      aria-labelledby="receipt-title"
+      aria-live="polite"
+    >
+      <span class="eyebrow">PAYMENT RESULT</span>
+      <h2 id="receipt-title">
+        {{ payment.status === 'SUCCESS' ? 'Payment successful' : 'Payment failed' }}
+      </h2>
+      <dl>
+        <dt>Reference</dt>
+        <dd>{{ payment.reference }}</dd>
+        <dt>PNR</dt>
+        <dd>{{ payment.pnrCode }}</dd>
+        <dt>Amount</dt>
+        <dd>₹{{ payment.amount | number: '1.2-2' }}</dd>
+        <dt>Method</dt>
+        <dd>{{ payment.method }}</dd>
+        <dt>Date</dt>
+        <dd>{{ payment.paymentDate | date: 'medium' }}</dd>
+        <dt>Status</dt>
+        <dd>{{ payment.status }}</dd>
+      </dl>
+      <p *ngIf="payment.refundStatus">
+        Refund: ₹{{ payment.refundAmount }} · {{ payment.refundStatus }} ·
+        {{ payment.refundReference }}
+      </p>
+    </section>
+    <section class="receipt-card account-payment-history" aria-label="Your payment history">
+      <h2>Your payment history</h2>
+      <p *ngIf="historyLoading" role="status">Loading payment history…</p>
+      <p *ngIf="!historyLoading && myPayments.length === 0">
+        No payments are linked to your account yet.
+      </p>
+      <article *ngFor="let item of myPayments">
+        <strong>{{ item.pnrCode }}</strong> · {{ item.reference }} · ₹{{
+          item.amount | number: '1.2-2'
+        }}
+        · {{ item.status }}
+        <p *ngIf="item.refundStatus">
+          Refund ₹{{ item.refundAmount }} · {{ item.refundStatus }} · {{ item.refundReference }}
+        </p>
+      </article>
+    </section>
+    <nav class="page-links">
+      <a routerLink="/">Home</a><a routerLink="/my-bookings">Booking details</a>
+    </nav>
+  </div>
+</main>

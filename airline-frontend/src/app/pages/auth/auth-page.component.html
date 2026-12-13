@@ -1,0 +1,45 @@
+<main class="auth-page">
+  <section class="auth-card">
+    <span class="eyebrow">AEROVISTA ACCOUNT</span>
+    <h1>{{ registering ? 'Create customer account' : 'Welcome back' }}</h1>
+    <p>
+      {{
+        registering
+          ? 'Register to manage your bookings and payments.'
+          : 'Sign in to continue to your airline account.'
+      }}
+    </p>
+    <form (ngSubmit)="submit()">
+      <label *ngIf="registering"
+        >Full name<input name="fullName" [(ngModel)]="fullName" required maxlength="160"
+      /></label>
+      <label
+        >Email<input name="email" type="email" [(ngModel)]="email" required maxlength="254"
+      /></label>
+      <label *ngIf="registering"
+        >Phone number<input name="phoneNumber" type="tel" [(ngModel)]="phoneNumber" required
+      /></label>
+      <label
+        >Password<input
+          name="password"
+          type="password"
+          [(ngModel)]="password"
+          required
+          minlength="8"
+      /></label>
+      <label *ngIf="registering"
+        >Confirm password<input
+          name="passwordConfirmation"
+          type="password"
+          [(ngModel)]="passwordConfirmation"
+          required
+      /></label>
+      <p class="error" *ngIf="error" role="alert">{{ error }}</p>
+      <button [disabled]="loading">
+        {{ loading ? 'Please wait…' : registering ? 'Create account' : 'Sign in' }}
+      </button>
+    </form>
+    <a *ngIf="registering" routerLink="/login">Already have an account? Sign in</a
+    ><a *ngIf="!registering" routerLink="/register">Create a customer account</a>
+  </section>
+</main>

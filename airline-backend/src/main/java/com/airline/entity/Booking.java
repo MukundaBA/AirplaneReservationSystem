@@ -16,6 +16,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.JoinColumn;
 
 @Entity
 @Table(name = "booking")
@@ -31,6 +33,10 @@ public class Booking {
     public LocalDateTime bookingDate;
     public String bookingStatus;
     public BigDecimal totalAmount;
+
+    @ManyToOne
+    @JoinColumn(name = "owner_user_id")
+    public AuthUser ownerUser;
 
     @JsonIgnore
     @OneToMany(mappedBy = "booking")

@@ -45,8 +45,11 @@ public class Ticket {
     public Flight flight;
 
     @ManyToOne
-    @JoinColumn(name = "seat_id", nullable = false)
+    @JoinColumn(name = "seat_id")
     public Seat seat;
+
+    @Column(length = 16)
+    public String seatNumberSnapshot;
 
     @Column(unique = true)
     public String ticketNumber;

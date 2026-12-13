@@ -21,8 +21,14 @@ export class ApiService {
   get<T = Record<string, any>>(resource: string, id: number | string): Observable<T> {
     return this.http.get<T>(`${this.base}/${resource}/${id}`);
   }
+  getPath<T = Record<string, any>>(path: string): Observable<T> {
+    return this.http.get<T>(`${this.base}/${path.replace(/^\/+/, '')}`);
+  }
   create<T = Record<string, any>>(resource: string, body: unknown): Observable<T> {
     return this.http.post<T>(`${this.base}/${resource}`, body);
+  }
+  postPath<T = Record<string, any>>(path: string, body: unknown): Observable<T> {
+    return this.http.post<T>(`${this.base}/${path.replace(/^\/+/, '')}`, body);
   }
   update<T = Record<string, any>>(
     resource: string,

@@ -32,7 +32,6 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   printedTicket: any = null;
   cancellationTarget: any = null;
   cancellationReason = '';
-  refundAmount: number | null = null;
   cancelling = false;
   readonly allResources = RESOURCES;
 
@@ -274,7 +273,6 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   beginCancellation(row: any): void {
     this.cancellationTarget = row;
     this.cancellationReason = '';
-    this.refundAmount = null;
     this.error = '';
     window.setTimeout(
       () =>
@@ -295,44 +293,19 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
       return;
     this.cancelling = true;
     this.error = '';
-    const date = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const cancellationDate = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
     updateViewWhenSettled(
-      this.api.create('cancellations', {
-        booking: { bookingId: booking.bookingId },
-        cancellationDate,
-        cancellationReason: this.cancellationReason.trim(),
-        refundAmount: this.refundAmount === null ? null : Number(this.refundAmount),
-        refundStatus: 'Requested',
+      this.api.postPath(`bookings/${booking.bookingId}/cancel`, {
+        reason: this.cancellationReason.trim(),
       }),
       this.changeDetector,
+      () => (this.cancelling = false),
     ).subscribe({
-      next: () =>
-        updateViewWhenSettled(
-          this.api.update('bookings', booking.bookingId, {
-            pnrCode: booking.pnrCode,
-            bookingDate: booking.bookingDate,
-            bookingStatus: 'Cancelled',
-            totalAmount: booking.totalAmount,
-          }),
-          this.changeDetector,
-        ).subscribe({
-          next: () => {
-            this.cancelling = false;
-            this.cancellationTarget = null;
-            this.notice = `Booking ${booking.pnrCode} cancelled and refund request saved.`;
-            this.loadRows();
-          },
-          error: (err) => {
-            this.cancelling = false;
-            this.cancellationTarget = null;
-            this.error = `Cancellation request saved, but booking status could not be updated: ${this.errorMessage(err)}`;
-            this.loadRows();
-          },
-        }),
+      next: () => {
+        this.cancellationTarget = null;
+        this.notice = `Booking ${booking.pnrCode} cancelled. Ticket history was retained and its seats released.`;
+        this.loadRows();
+      },
       error: (err) => {
-        this.cancelling = false;
         this.error = this.errorMessage(err);
       },
     });

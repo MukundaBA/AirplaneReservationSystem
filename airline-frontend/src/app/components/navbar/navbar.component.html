@@ -10,15 +10,49 @@
     </a>
 
     <nav class="main-nav" aria-label="Main navigation">
-      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+        >Home</a
+      >
       <a routerLink="/" fragment="flight-search">Flights</a>
-      <a routerLink="/manage/passengers" routerLinkActive="active">Travelers</a>
-      <a routerLink="/manage/bookings" routerLinkActive="active">Bookings</a>
-      <a routerLink="/check-in" routerLinkActive="active">Check-in</a>
-      <a routerLink="/admin" routerLinkActive="active">Admin</a>
+      <a
+        *ngIf="auth.user()?.role === 'ADMIN'"
+        routerLink="/manage/passengers"
+        routerLinkActive="active"
+        >Travelers</a
+      >
+      <a
+        *ngIf="auth.user()?.role === 'ADMIN'"
+        routerLink="/manage/bookings"
+        routerLinkActive="active"
+        >Bookings</a
+      >
+      <a
+        *ngIf="auth.user()?.role === 'CUSTOMER'"
+        routerLink="/my-bookings"
+        routerLinkActive="active"
+        >My bookings</a
+      >
+      <a *ngIf="auth.user()?.role === 'CUSTOMER'" routerLink="/check-in" routerLinkActive="active"
+        >Check-in</a
+      >
+      <a *ngIf="auth.user()?.role === 'ADMIN'" routerLink="/admin" routerLinkActive="active"
+        >Admin</a
+      >
+      <a *ngIf="auth.user()?.role === 'ADMIN'" routerLink="/admin/check-ins" routerLinkActive="active"
+        >Check-in operations</a
+      >
     </nav>
 
-    <a class="header-cta" routerLink="/book">
+    <div class="account-actions" *ngIf="auth.user() as user; else anonymous">
+      <span class="account-name">{{ user.fullName }}</span>
+      <button type="button" (click)="auth.logout()">Log out</button>
+    </div>
+    <ng-template #anonymous
+      ><div class="account-actions">
+        <a routerLink="/login">Log in</a><a routerLink="/register">Register</a>
+      </div></ng-template
+    >
+    <a class="header-cta" routerLink="/book" *ngIf="auth.user()?.role === 'CUSTOMER'">
       <span>Book a flight</span>
       <span aria-hidden="true">↗</span>
     </a>

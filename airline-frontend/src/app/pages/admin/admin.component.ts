@@ -3,6 +3,7 @@ import { forkJoin } from 'rxjs';
 import { updateViewWhenSettled } from '../../shared/async-view';
 import { ApiService } from '../../services/api.service';
 import { RESOURCES, ResourceConfig } from '../../models/resource.model';
+import { PaymentService } from '../../services/payment.service';
 
 @Component({
   selector: 'app-admin',
@@ -13,10 +14,12 @@ import { RESOURCES, ResourceConfig } from '../../models/resource.model';
 export class AdminComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly paymentService = inject(PaymentService);
   readonly resources = RESOURCES;
   counts: Record<string, number> = {};
   loading = true;
   countError = false;
+  payments: any[] = [];
 
   get operations(): ResourceConfig[] {
     return RESOURCES.filter((item) =>
@@ -58,7 +61,12 @@ export class AdminComponent implements OnInit {
         this.countError = true;
       },
     });
+    this.paymentService.history().subscribe({ next: rows => this.payments = rows, error: () => this.payments = [] });
   }
+  get successfulPayments(): number { return this.payments.filter(p => p.status === 'SUCCESS' || p.paymentStatus === 'Successful').length; }
+  get failedPayments(): number { return this.payments.filter(p => p.status === 'FAILED' || p.paymentStatus === 'FAILED').length; }
+  get pendingPayments(): number { return this.payments.filter(p => p.status === 'PENDING' || p.paymentStatus === 'PENDING').length; }
+  get refundedTotal(): number { return this.payments.filter(p => p.status === 'REFUNDED' || p.paymentStatus === 'REFUNDED' || p.paymentStatus === 'Refunded').reduce((sum,p) => sum + Number(p.refundAmount || 0), 0); }
   count(resource: string): string {
     return this.counts[resource] === undefined ? '—' : String(this.counts[resource]);
   }

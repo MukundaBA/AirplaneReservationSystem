@@ -25,5 +25,6 @@ export interface Flight {
   departureDatetime: string;
   arrivalDatetime: string;
   flightStatus?: string;
+  baseFare?: number | null;
   flightDurationMinutes?: number | null;
 }

@@ -12,6 +12,7 @@ export interface ResourceField {
   labelKey?: string;
   optional?: boolean;
   hint?: string;
+  readonly?: boolean;
 }
 
 export interface ResourceConfig {
@@ -182,6 +183,7 @@ export const RESOURCES: ResourceConfig[] = [
         true,
       ),
       text('flightNumber', 'Flight number', true),
+      number('baseFare', 'Base fare (INR)', true),
       date('departureDatetime', 'Departure date and time', true, true),
       date('arrivalDatetime', 'Arrival date and time', true, true),
       select(
@@ -199,10 +201,13 @@ export const RESOURCES: ResourceConfig[] = [
     idKey: 'bookingId',
     description: 'Reservation references and booking status.',
     fields: [
-      text('pnrCode', 'Booking reference (PNR)', true),
+      { ...text('pnrCode', 'Booking reference (PNR)', true), readonly: true },
       date('bookingDate', 'Booking date and time', false, true),
-      select('bookingStatus', 'Booking status', ['Confirmed', 'Pending', 'Cancelled'], true),
-      number('totalAmount', 'Total amount'),
+      {
+        ...select('bookingStatus', 'Booking status', ['Confirmed', 'Pending', 'Cancelled'], true),
+        readonly: true,
+      },
+      { ...number('totalAmount', 'Total amount'), readonly: true },
     ],
   },
   {
@@ -228,14 +233,18 @@ export const RESOURCES: ResourceConfig[] = [
     idKey: 'ticketId',
     description: 'Issued travel documents for a passenger and flight.',
     fields: [
-      relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'),
-      relation('passenger', 'Passenger', 'passengers', 'passengerId', 'lastName'),
-      relation('flight', 'Flight', 'flights', 'flightId', 'flightNumber'),
-      relation('seat', 'Seat', 'seats', 'seatId', 'seatNumber'),
-      text('ticketNumber', 'Ticket number', true),
+      { ...relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'), readonly: true },
+      {
+        ...relation('passenger', 'Passenger', 'passengers', 'passengerId', 'lastName'),
+        readonly: true,
+      },
+      { ...relation('flight', 'Flight', 'flights', 'flightId', 'flightNumber'), readonly: true },
+      { ...relation('seat', 'Seat', 'seats', 'seatId', 'seatNumber', true), readonly: true },
+      { ...text('seatNumberSnapshot', 'Previous seat'), readonly: true },
+      { ...text('ticketNumber', 'Ticket number', true), readonly: true },
       date('issueDate', 'Issue date and time', false, true),
       select('ticketStatus', 'Ticket status', ['Issued', 'Confirmed', 'Cancelled', 'Used'], true),
-      number('fareAmount', 'Fare amount'),
+      { ...number('fareAmount', 'Fare amount'), readonly: true },
     ],
   },
   {

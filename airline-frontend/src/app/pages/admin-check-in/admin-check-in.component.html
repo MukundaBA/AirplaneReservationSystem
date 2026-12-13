@@ -1,0 +1,56 @@
+<main class="admin-checkin-page">
+  <div class="admin-checkin-shell">
+    <a class="back-link" routerLink="/admin">← Admin workspace</a>
+    <header class="page-heading">
+      <span class="section-kicker">AEROVISTA OPERATIONS</span>
+      <h1>Check-in management</h1>
+      <p>Review boarding passes, update gates, and inspect flight passenger manifests.</p>
+    </header>
+
+    <section class="panel">
+      <div class="section-heading"><div><span class="section-kicker">BOARDING PASSES</span><h2>Search check-in records</h2></div>
+        <button type="button" class="secondary" [disabled]="loading" (click)="search()">{{loading ? 'Loading…' : 'Refresh all'}}</button>
+      </div>
+      <form class="search-form" (ngSubmit)="search()">
+        <label>PNR<input name="pnr" [(ngModel)]="pnr" maxlength="32" placeholder="e.g. AV123456" /></label>
+        <label>Flight number<input name="flightNumber" [(ngModel)]="flightNumber" maxlength="20" placeholder="e.g. AI 501" /></label>
+        <button type="submit" [disabled]="loading">Search</button>
+      </form>
+      <p class="message error" *ngIf="error" role="alert">{{error}}</p>
+      <p class="message success" *ngIf="notice" role="status">{{notice}}</p>
+      <p class="empty" *ngIf="!loading && !error && passes.length===0">No boarding passes match this search.</p>
+      <div class="table-wrap" *ngIf="passes.length">
+        <table><thead><tr><th>Passenger / PNR</th><th>Flight</th><th>Departure</th><th>Seat / terminal</th><th>Gate</th><th>Action</th></tr></thead>
+          <tbody><tr *ngFor="let pass of passes">
+            <td><strong>{{pass.passengerName}}</strong><small>{{pass.pnr}} · {{pass.boardingPassNumber}}</small></td>
+            <td><strong>{{pass.flightNumber}}</strong><small>{{pass.departureAirport}} → {{pass.arrivalAirport}}</small></td>
+            <td>{{pass.departureDatetime | date:'d MMM y, HH:mm'}}</td>
+            <td>{{pass.seatNumber || '—'}}<small>{{pass.terminal}}</small></td>
+            <td *ngIf="pass.boardingPassId as passId"><input class="gate-input" [name]="'gate-'+passId" [(ngModel)]="gateDrafts[passId]" maxlength="32" aria-label="Boarding gate" /></td><td *ngIf="!pass.boardingPassId">Not issued</td>
+            <td *ngIf="pass.boardingPassId as passId"><button type="button" class="small-button" [disabled]="savingPassId!==null || !gateDrafts[passId]?.trim()" (click)="updateGate(pass)">{{savingPassId===passId?'Saving…':'Save gate'}}</button></td><td *ngIf="!pass.boardingPassId">—</td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel manifest-panel">
+      <div class="section-heading"><div><span class="section-kicker">FLIGHT MANIFEST</span><h2>Checked-in and pending passengers</h2></div></div>
+      <form class="manifest-form" (ngSubmit)="loadManifest()">
+        <label for="manifest-flight-id">Flight ID</label>
+        <input id="manifest-flight-id" name="flightId" type="number" min="1" [(ngModel)]="flightId" placeholder="Enter a flight ID" />
+        <button type="submit" [disabled]="manifestLoading">{{manifestLoading?'Loading…':'Load manifest'}}</button>
+      </form>
+      <p class="message error" *ngIf="manifestError" role="alert">{{manifestError}}</p>
+      <p class="empty" *ngIf="!manifestLoading && manifestRows.length===0 && !manifestError">Enter a flight ID to view its manifest.</p>
+      <div class="table-wrap" *ngIf="manifestRows.length">
+        <table><thead><tr><th>Passenger / PNR</th><th>Ticket</th><th>Seat</th><th>Check-in</th><th>Boarding pass / gate</th></tr></thead>
+          <tbody><tr *ngFor="let row of manifestRows">
+            <td><strong>{{row.passengerName}}</strong><small>{{row.pnr}}</small></td><td>{{row.ticketNumber}}</td><td>{{row.seatNumber || '—'}}</td>
+            <td><span class="status" [class.complete]="(row.checkInStatus || '').toLowerCase()==='completed'">{{row.checkInStatus || 'Pending'}}</span></td>
+            <td>{{row.boardingPassNumber || '—'}}<small>{{row.boardingGate || 'Gate not assigned'}}</small></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
