@@ -192,7 +192,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   }
 
   remove(row: any): void {
-    if (!this.config) return;
+    if (!this.config || !this.canDeleteRow(row)) return;
     const label = this.rowTitle(row);
     if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return;
     this.error = '';
@@ -258,6 +258,11 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   }
   isComposite(row: any): boolean {
     return !!this.config?.composite;
+  }
+  canDeleteRow(row: any): boolean {
+    if (!this.config || this.config.deletionPolicy === 'protected') return false;
+    if (this.config.deletionPolicy === 'workflow') return row?.bookingStatus === 'Pending';
+    return true;
   }
   fieldInputId(field: ResourceField): string {
     return `field-${field.key}`;
@@ -350,13 +355,13 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   }
   private errorMessage(err: any): string {
     if (!err) return 'The request could not be completed.';
-    if (err instanceof Error && err.message) return err.message;
     if (typeof err.error === 'string' && err.error) return err.error;
     if (err.error?.message) return err.error.message;
     if (err.status === 0)
       return 'Could not connect to the API. Start the Spring Boot backend at http://localhost:8081 and try again.';
     if (err.status === 409)
-      return 'This record conflicts with existing data or is still referenced by another record.';
+      return 'The API rejected this change because existing data still depends on the record. Refresh and review the dependency details.';
+    if (err instanceof Error && err.message) return err.message;
     return `Request failed${err.status ? ` (${err.status})` : ''}. Check the record details and try again.`;
   }
 }

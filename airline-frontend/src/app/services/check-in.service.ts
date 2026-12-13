@@ -8,7 +8,7 @@ export interface BoardingPass {
   departureDatetime:string; seatNumber:string|null; terminal:string; boardingGate:string; checkInStatus:string; issuedAt:string;
 }
 export interface PassengerCheckIn {
-  ticketId:number; passengerName:string; ticketNumber:string; seatNumber:string|null; checkedIn:boolean; boardingPass:BoardingPass|null;
+  ticketId:number; passengerName:string; ticketNumber:string; seatNumber:string|null; eligible:boolean; checkedIn:boolean; boardingPass:BoardingPass|null;
 }
 export interface BookingCheckIn {
   bookingId:number; pnr:string; bookingStatus:string; flightId:number|null; flightNumber:string|null;

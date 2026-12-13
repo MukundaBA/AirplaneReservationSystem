@@ -13,7 +13,7 @@ public final class CheckInDtos {
             String arrivalAirport,String arrivalCity,LocalDateTime departureDatetime,String seatNumber,
             String terminal,String boardingGate,String checkInStatus,LocalDateTime issuedAt) {}
     public record PassengerCheckInView(Long ticketId,String passengerName,String ticketNumber,String seatNumber,
-            boolean checkedIn,BoardingPassView boardingPass) {}
+            boolean eligible,boolean checkedIn,BoardingPassView boardingPass) {}
     public record BookingCheckInView(Long bookingId,String pnr,String bookingStatus,Long flightId,String flightNumber,
             String departureAirport,String departureCity,String arrivalAirport,String arrivalCity,
             LocalDateTime departureDatetime,boolean paid,boolean eligible,String eligibilityMessage,

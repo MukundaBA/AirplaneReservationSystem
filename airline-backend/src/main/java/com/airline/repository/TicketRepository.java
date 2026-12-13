@@ -20,6 +20,11 @@ public interface TicketRepository
     List<Ticket> findByFlight_FlightIdAndSeatIsNotNull(Long flightId);
 
     List<Ticket> findByBooking_BookingId(Long bookingId);
+    long countByBooking_BookingId(Long bookingId);
+    long countByPassenger_PassengerId(Long passengerId);
+    long countByFlight_FlightId(Long flightId);
+    long countBySeat_SeatId(Long seatId);
+    long countByBooking_BookingIdAndPassenger_PassengerId(Long bookingId, Long passengerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Ticket t where t.booking.bookingId = :bookingId order by t.ticketId")

@@ -67,6 +67,10 @@ Open `http://localhost:4200`. The development API URL is configured in `src/envi
 
 Bookings, payments, check-in, boarding passes, and customer baggage operations use authenticated customer ownership checks. The demo payment flow accepts simulated success/failure only; it is not connected to a payment provider and must not be given real card or banking credentials.
 
+### Record deletion and history
+
+Admin deletion is dependency-aware. Airports, terminals, aircraft, flights, seats, passengers, bookings, and baggage records can be deleted only when their protected dependent records are absent. A blocked deletion returns HTTP 409 with a readable `message` and a `dependencies` array containing dependent entity types and counts. Cancel bookings through the cancellation workflow. Tickets, payments, refunds, check-ins, boarding passes, and baggage tracking history are retained and cannot be deleted through CRUD. Foreign-key constraints remain enabled as a final integrity guard.
+
 ### Administrator
 
 Sign in with the configured demo administrator to access `/admin`. The workspace includes analytics, date filtering, CSV reports, resource management, check-in manifests, and baggage operations at `/admin/check-ins` and `/admin/baggage-management`. Administrative REST endpoints require the `ADMIN` role.

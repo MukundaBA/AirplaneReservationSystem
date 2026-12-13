@@ -17,20 +17,27 @@
       <article class="booking-choice" *ngFor="let booking of bookings" [class.current]="selected?.bookingId===booking.bookingId">
         <div class="booking-route"><strong>{{booking.pnr}}</strong><span>{{booking.flightNumber}} · {{booking.departureAirport}} → {{booking.arrivalAirport}}</span>
           <small>{{booking.departureDatetime | date:'EEE, d MMM y · HH:mm'}} · {{booking.bookingStatus}}</small></div>
-        <div class="booking-eligibility" [class.ready]="booking.eligible">{{booking.eligibilityMessage}}</div>
-        <button type="button" (click)="selectBooking(booking)">{{selected?.bookingId===booking.bookingId?'Selected':'Select booking'}}</button>
+        <div class="booking-eligibility">
+          <span class="checkin-status" [ngClass]="bookingStatusClass(booking)">{{bookingStatus(booking)}}</span>
+          <small>{{bookingStatusMessage(booking)}}</small>
+        </div>
+        <button type="button" (click)="selectBooking(booking)">{{selected?.bookingId===booking.bookingId?'Selected':hasBoardingPass(booking)?'View boarding passes':'Select booking'}}</button>
       </article>
     </section>
 
     <section class="booking-result" *ngIf="selected as booking">
       <div class="result-heading"><div><span class="section-kicker">PASSENGERS</span><h2>{{booking.pnr}}</h2></div><span>{{booking.flightNumber}} · {{booking.departureAirport}} → {{booking.arrivalAirport}}</span></div>
-      <p class="eligibility-message" [class.ready]="booking.eligible">{{booking.eligibilityMessage}}</p>
-      <label class="passenger-checkin" *ngFor="let person of booking.passengers">
-        <input type="checkbox" [checked]="selectedTicketIds.has(person.ticketId)" [disabled]="!booking.eligible || (person.checkedIn && !!person.boardingPass) || saving" (change)="togglePassenger(person.ticketId)" />
+      <div class="selected-status">
+        <span class="checkin-status" [ngClass]="bookingStatusClass(booking)">{{bookingStatus(booking)}}</span>
+        <p>{{bookingStatusMessage(booking)}}</p>
+      </div>
+      <div class="passenger-checkin" *ngFor="let person of booking.passengers">
+        <input type="checkbox" [attr.aria-label]="'Select ' + person.passengerName + ' for check-in'" [checked]="selectedTicketIds.has(person.ticketId)" [disabled]="!booking.eligible || !person.eligible || person.checkedIn || saving" (change)="togglePassenger(person.ticketId)" />
         <span><strong>{{person.passengerName}}</strong><small>{{person.ticketNumber}} · Seat {{person.seatNumber || 'unassigned'}}</small></span>
-        <span class="passenger-status">{{person.checkedIn?(person.boardingPass?'Checked in':'Checked in · pass needs issue'):booking.eligible?'Ready':'Unavailable'}}</span>
-      </label>
-      <button type="button" class="checkin-button" [disabled]="saving || !booking.eligible || !selectedTicketIds.size" (click)="checkInSelected()">
+        <span class="passenger-status">{{passengerStatus(booking,person.ticketId)}}</span>
+        <button *ngIf="person.boardingPass" type="button" class="view-pass-button" (click)="viewExistingPasses()">View Boarding Pass</button>
+      </div>
+      <button *ngIf="canCheckIn(booking)" type="button" class="checkin-button" [disabled]="saving || !booking.eligible || !selectedTicketIds.size" (click)="checkInSelected()">
         {{saving?'Checking in…':'Confirm check-in for selected passengers'}}
       </button>
     </section>

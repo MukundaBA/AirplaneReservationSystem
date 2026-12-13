@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -103,6 +104,7 @@ class BookingWorkflowIntegrationTest {
     @Autowired private BaggageStatusHistoryRepository baggageHistoryRepository;
     @Autowired private AircraftRepository aircraftRepository;
     @Autowired private AirportRepository airportRepository;
+    @Autowired private com.airline.repository.TerminalRepository terminalRepository;
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private JwtService jwtService;
@@ -129,6 +131,7 @@ class BookingWorkflowIntegrationTest {
         authUsers.deleteAll();
         passengerRepository.deleteAll();
         flightRepository.deleteAll();
+        terminalRepository.deleteAll();
         seatRepository.deleteAll();
         airportRepository.deleteAll();
         aircraftRepository.deleteAll();
@@ -342,6 +345,119 @@ class BookingWorkflowIntegrationTest {
     }
 
     @Test
+    void allowsUnusedAirportDeletionAndReportsAirportTerminalAndAircraftDependencies() throws Exception {
+        Airport unused = new Airport();
+        unused.airportCode = "PNQ";
+        unused.airportName = "Pune Airport";
+        unused.city = "Pune";
+        unused.country = "India";
+        unused = airportRepository.saveAndFlush(unused);
+        mockMvc.perform(delete("/api/airports/{id}", unused.airportId).header("Authorization", customerToken()))
+                .andExpect(status().isForbidden());
+        assertTrue(airportRepository.existsById(unused.airportId));
+        mockMvc.perform(delete("/api/airports/{id}", unused.airportId).header("Authorization", adminToken()))
+                .andExpect(status().isOk());
+        assertTrue(!airportRepository.existsById(unused.airportId));
+
+        com.airline.entity.Terminal terminal = new com.airline.entity.Terminal();
+        terminal.airport = flight.departureAirport;
+        terminal.terminalName = "Terminal 1";
+        terminal = terminalRepository.saveAndFlush(terminal);
+        flight.departureTerminal = terminal;
+        flightRepository.saveAndFlush(flight);
+
+        mockMvc.perform(delete("/api/airports/{id}", flight.departureAirport.airportId)
+                        .header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("1 flight and 1 terminal")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].entityType").value("flights"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].count").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[1].entityType").value("terminals"));
+        mockMvc.perform(delete("/api/terminals/{id}", terminal.terminalId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].entityType").value("departing flights"));
+        mockMvc.perform(delete("/api/aircraft/{id}", flight.aircraft.aircraftId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("1 flight and 2 seats")));
+        assertTrue(airportRepository.existsById(flight.departureAirport.airportId));
+        assertTrue(terminalRepository.existsById(terminal.terminalId));
+        assertTrue(aircraftRepository.existsById(flight.aircraft.aircraftId));
+        assertEquals(1, flightRepository.count());
+    }
+
+    @Test
+    void preservesPassengerBookingFlightSeatAndBaggageHistoryWhenDeleteIsBlocked() throws Exception {
+        AuthUser owner = createUser("delete-policy-owner@example.in");
+        BookingDetailsResponse booking = bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat, "delete-policy-passenger@example.in", "History"))), owner.userId);
+        long passengerId = booking.passengers().getFirst().passengerId();
+        long ticketId = booking.passengers().getFirst().ticketId();
+        mockMvc.perform(delete("/api/passengers/{id}", passengerId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[*].entityType")
+                        .value(org.hamcrest.Matchers.hasItems("booking-passenger links", "tickets")));
+        mockMvc.perform(delete("/api/bookings/{id}", booking.bookingId()).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[*].entityType")
+                        .value(org.hamcrest.Matchers.hasItems("booking-passenger links", "tickets")));
+        mockMvc.perform(delete("/api/flights/{id}", flight.flightId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].entityType").value("tickets"));
+        mockMvc.perform(delete("/api/seats/{id}", firstSeat.seatId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].count").value(1));
+        mockMvc.perform(delete("/api/booking-passengers/{bookingId}/{passengerId}", booking.bookingId(), passengerId)
+                        .header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[0].entityType").value("tickets"));
+        mockMvc.perform(delete("/api/tickets/{id}", ticketId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict());
+
+        var baggageRecord = baggageService.register(new BaggageRequest(ticketId, "Checked", new BigDecimal("20.00")), owner.userId);
+        mockMvc.perform(delete("/api/baggage/{id}", baggageRecord.baggageId()).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[*].entityType")
+                        .value(org.hamcrest.Matchers.hasItems("baggage items", "tracking history records")));
+
+        assertTrue(passengerRepository.existsById(passengerId));
+        assertTrue(bookingRepository.existsById(booking.bookingId()));
+        assertTrue(flightRepository.existsById(flight.flightId));
+        assertTrue(seatRepository.existsById(firstSeat.seatId));
+        assertTrue(ticketRepository.existsById(ticketId));
+        assertTrue(baggageRepository.existsById(baggageRecord.baggageId()));
+        assertEquals(1, baggageItemRepository.countByBaggage_BaggageId(baggageRecord.baggageId()));
+        assertEquals(1, baggageHistoryRepository.countByBaggage_BaggageId(baggageRecord.baggageId()));
+    }
+
+    @Test
+    void reportsBookingPaymentAndRefundDependenciesAndNeverDeletesFinancialHistory() throws Exception {
+        BookingDetailsResponse booking = bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat, "delete-payment@example.in", "Payment"))));
+        var payment = paymentService.initiate(new PaymentRequest(booking.bookingId(), "UPI", "SUCCESS"), null);
+
+        mockMvc.perform(delete("/api/bookings/{id}", booking.bookingId()).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies[*].entityType")
+                        .value(org.hamcrest.Matchers.hasItems("payments")));
+        mockMvc.perform(delete("/api/payments/{id}", payment.paymentId()).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("immutable financial history")));
+
+        bookingService.cancel(booking.bookingId(), "Testing protected refund history");
+        var refund = cancellationRepository.findByBooking_BookingId(booking.bookingId()).orElseThrow();
+        mockMvc.perform(delete("/api/cancellations/{id}", refund.cancellationId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("immutable financial history")));
+        assertTrue(bookingRepository.existsById(booking.bookingId()));
+        assertTrue(paymentRepository.existsById(payment.paymentId()));
+        assertTrue(cancellationRepository.existsById(refund.cancellationId));
+    }
+
+    @Test
     void customerCanCompleteReservationPaymentCheckInBaggageAndRefundThroughApi() throws Exception {
         String registration = """
                 {"fullName":"Asha Rao","email":"asha.e2e@example.in","phoneNumber":"+919876543210","password":"test-password-123","passwordConfirmation":"test-password-123"}
@@ -543,11 +659,30 @@ class BookingWorkflowIntegrationTest {
 
         mockMvc.perform(get("/api/check-in/mine").header("Authorization",ownerToken))
                 .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].pnr").value(booking.pnrCode()));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].pnr").value(booking.pnrCode()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].passengers[0].eligible").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].passengers[0].checkedIn").value(false));
         mockMvc.perform(post("/api/check-in/{bookingId}",booking.bookingId()).header("Authorization",ownerToken)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"ticketIds\":["+ticketId+"]}"))
                 .andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].boardingPassNumber").isNotEmpty());
+        mockMvc.perform(get("/api/check-in/booking/{bookingId}",booking.bookingId()).header("Authorization",ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.eligible").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].checkedIn").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].boardingPass.boardingPassNumber").isNotEmpty());
+        mockMvc.perform(get("/api/check-in/mine").header("Authorization",ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].passengers[0].checkedIn").value(true));
+        mockMvc.perform(post("/api/check-in/{bookingId}",booking.bookingId()).header("Authorization",ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ticketIds\":["+ticketId+"]}"))
+                .andExpect(status().isConflict());
+        long checkInId = checkInRepository.findByTicket_TicketId(ticketId).orElseThrow().checkinId;
+        mockMvc.perform(delete("/api/checkins/{id}", checkInId).header("Authorization", adminToken()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("Check-in records are retained")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependencies").isArray());
         mockMvc.perform(post("/api/check-in/{bookingId}",booking.bookingId()).header("Authorization",customerToken())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"ticketIds\":["+ticketId+"]}"))
                 .andExpect(status().isNotFound());

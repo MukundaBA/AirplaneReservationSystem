@@ -13,6 +13,7 @@ public interface CheckInRepository
         extends JpaRepository<CheckIn, Long> {
 
     boolean existsByTicket_TicketId(Long ticketId);
+    long countByTicket_TicketId(Long ticketId);
     Optional<CheckIn> findByTicket_TicketId(Long ticketId);
 
     @Query("select count(c) from CheckIn c where c.checkinDatetime >= :from and c.checkinDatetime < :to")

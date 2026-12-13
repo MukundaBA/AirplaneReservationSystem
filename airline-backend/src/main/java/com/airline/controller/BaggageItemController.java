@@ -16,6 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.airline.entity.BaggageItem;
 import com.airline.entity.BaggageItemId;
 import com.airline.repository.BaggageItemRepository;
+import com.airline.service.DeletionPolicyService;
+import org.springframework.transaction.annotation.Transactional;
 
 @RestController
 @RequestMapping("/api/baggage-items")
@@ -23,9 +25,11 @@ import com.airline.repository.BaggageItemRepository;
 public class BaggageItemController {
 
     private final BaggageItemRepository repository;
+    private final DeletionPolicyService deletionPolicy;
 
-    public BaggageItemController(BaggageItemRepository repository) {
+    public BaggageItemController(BaggageItemRepository repository, DeletionPolicyService deletionPolicy) {
         this.repository = repository;
+        this.deletionPolicy = deletionPolicy;
     }
 
     @GetMapping
@@ -52,6 +56,7 @@ public class BaggageItemController {
     }
 
     @DeleteMapping("/{baggageId}/{sequence}")
+    @Transactional
     public String delete(
             @PathVariable Long baggageId,
             @PathVariable Integer sequence) {
@@ -60,10 +65,11 @@ public class BaggageItemController {
         id.baggage = baggageId;
         id.baggageSequence = sequence;
 
-        if (!repository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Record not found");
-        }
-        repository.deleteById(id);
+        BaggageItem item = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Record not found"));
+        // Baggage items are independently removable, but their parent history is never cascaded.
+        deletionPolicy.assertCanDelete(item);
+        repository.delete(item);
         return "Baggage item deleted";
     }
 }

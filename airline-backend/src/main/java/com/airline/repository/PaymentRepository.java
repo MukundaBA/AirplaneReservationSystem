@@ -13,6 +13,7 @@ import com.airline.entity.Payment;
 
 public interface PaymentRepository
         extends JpaRepository<Payment, Long> {
+    long countByBooking_BookingId(Long bookingId);
     List<Payment> findByBooking_BookingIdOrderByPaymentDateDesc(Long bookingId);
     List<Payment> findByBooking_OwnerUser_UserIdOrderByPaymentDateDesc(Long userId);
     boolean existsByBooking_BookingIdAndPaymentStatusInIgnoreCase(Long bookingId, java.util.Collection<String> statuses);

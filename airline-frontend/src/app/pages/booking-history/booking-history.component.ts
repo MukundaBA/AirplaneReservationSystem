@@ -1,8 +1,10 @@
 import { ChangeDetectorRef, Component, afterNextRender, inject, Injector, OnInit, runInInjectionContext } from '@angular/core';
 import { BookingDetails } from '../../models/entities.model';
 import { BookingService } from '../../services/booking.service';
-import { BoardingPass, CheckInService } from '../../services/check-in.service';
+import { BoardingPass, BookingCheckIn, CheckInService } from '../../services/check-in.service';
+import { PaymentDetails, PaymentService } from '../../services/payment.service';
 import { updateViewWhenSettled } from '../../shared/async-view';
+import { catchError, forkJoin, of } from 'rxjs';
 
 @Component({
   selector: 'app-booking-history',
@@ -14,6 +16,7 @@ export class BookingHistoryComponent implements OnInit {
   private readonly bookingsApi = inject(BookingService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly checkInApi = inject(CheckInService);
+  private readonly paymentsApi = inject(PaymentService);
   private readonly injector = inject(Injector);
 
   pnr = '';
@@ -27,6 +30,11 @@ export class BookingHistoryComponent implements OnInit {
   historyLoading = true;
   boardingPasses: BoardingPass[] = [];
   boardingPassError = '';
+  detailPayments: PaymentDetails[] = [];
+  checkInDetails: BookingCheckIn | null = null;
+  detailsLoading = false;
+  paymentError = '';
+  checkInError = '';
   qrImages: Record<string, string> = {};
   selectedPrintPassId: number | null = null;
 
@@ -77,6 +85,11 @@ export class BookingHistoryComponent implements OnInit {
     this.error = '';
     this.notice = '';
     this.booking = null;
+    this.detailsLoading = false;
+    this.detailPayments = [];
+    this.checkInDetails = null;
+    this.paymentError = '';
+    this.checkInError = '';
     if (!reference) {
       this.error = 'Enter your booking reference.';
       return;
@@ -87,11 +100,73 @@ export class BookingHistoryComponent implements OnInit {
       this.changeDetector,
       () => (this.loading = false),
     ).subscribe({
-      next: (booking) => (this.booking = booking),
+      next: (booking) => {
+        this.booking = booking;
+        this.loadBookingDetails(booking);
+      },
       error: (err) => {
         this.error = this.apiError(err, 'Booking details could not be loaded.');
       },
     });
+  }
+
+  private loadBookingDetails(booking: BookingDetails): void {
+    this.detailsLoading = true;
+    this.paymentError = '';
+    this.checkInError = '';
+    updateViewWhenSettled(
+      forkJoin({
+        payments: this.paymentsApi.byBooking(booking.bookingId).pipe(catchError(err => {
+          this.paymentError = this.apiError(err, 'Payment details could not be loaded.');
+          return of([] as PaymentDetails[]);
+        })),
+        checkIn: this.checkInApi.booking(booking.bookingId).pipe(catchError(err => {
+          this.checkInError = this.apiError(err, 'Check-in details could not be loaded.');
+          return of(null as BookingCheckIn | null);
+        })),
+      }),
+      this.changeDetector,
+      () => (this.detailsLoading = false),
+    ).subscribe({
+      next: details => {
+        this.detailPayments = details.payments;
+        this.checkInDetails = details.checkIn;
+        if (details.checkIn) {
+          const refreshedPasses = details.checkIn.passengers.flatMap(person => person.boardingPass ? [person.boardingPass] : []);
+          this.boardingPasses = [
+            ...this.boardingPasses.filter(pass => pass.pnr !== booking.pnrCode),
+            ...refreshedPasses,
+          ];
+          this.createQrImages(refreshedPasses);
+        }
+      },
+      error: err => {
+        this.error = this.apiError(err, 'Booking details could not be completed.');
+      },
+    });
+  }
+
+  checkInStatus(): string {
+    if (this.booking?.bookingStatus.toLowerCase() === 'cancelled') return 'Cancelled';
+    if (!this.checkInDetails) return this.checkInError ? 'Unavailable' : 'Pending';
+    const eligible = this.checkInDetails.passengers.filter(passenger => passenger.eligible);
+    if (!eligible.length) return 'Not available';
+    const completed = eligible.filter(passenger => passenger.checkedIn).length;
+    if (completed === eligible.length) return 'Checked In';
+    if (completed > 0) return 'Partially Checked In';
+    return this.checkInDetails.eligible ? 'Check-in Available' : this.checkInDetails.eligibilityMessage;
+  }
+
+  statusClass(status: string | null | undefined): string {
+    return (status ?? 'pending').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+
+  viewBoardingPass(pass: BoardingPass): void {
+    this.selectedPrintPassId = pass.boardingPassId;
+    this.changeDetector.markForCheck();
+    runInInjectionContext(this.injector, () => afterNextRender(() => {
+      document.getElementById(`boarding-pass-${pass.boardingPassId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }));
   }
 
   cancelBooking(): void {
@@ -115,6 +190,7 @@ export class BookingHistoryComponent implements OnInit {
         this.booking = booking;
         this.cancellationReason = '';
         this.notice = 'Booking cancelled. Its assigned seats are available again.';
+        this.loadBookingDetails(booking);
       },
       error: (err) => {
         this.error = this.apiError(err, 'Booking could not be cancelled.');
@@ -127,9 +203,9 @@ export class BookingHistoryComponent implements OnInit {
   }
 
   private apiError(err: any, fallback: string): string {
-    if (err instanceof Error) return err.message;
     return (
       err?.error?.message ||
+      (err instanceof Error ? err.message : '') ||
       (err?.status === 0
         ? 'Backend is unreachable at http://localhost:8081.'
         : `${fallback}${err?.status ? ` (HTTP ${err.status})` : ''}`)

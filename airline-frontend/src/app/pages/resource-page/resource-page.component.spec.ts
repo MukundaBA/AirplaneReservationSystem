@@ -2,18 +2,28 @@ import { CommonModule } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule, convertToParamMap } from '@angular/router';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { ResourcePageComponent } from './resource-page.component';
 
-describe('ResourcePageComponent async rendering', () => {
-  async function renderResource(resource: string, records: any[]) {
+describe('ResourcePageComponent async rendering and deletion safety', () => {
+  async function renderResource(
+    resource: string,
+    records: any[],
+    overrides: Partial<{ remove: (key: string, id: number | string) => Observable<string> }> = {},
+  ) {
     const apiRecords: Record<string, any[]> = {
       bookings: [],
       passengers: [],
       flights: [],
       seats: [],
       [resource]: records,
+    };
+    const api = {
+      list: vi.fn((key: string) => of(apiRecords[key] ?? [])),
+      remove: vi.fn(() => of('Record deleted successfully')),
+      removeComposite: vi.fn(() => of('Record deleted successfully')),
+      ...overrides,
     };
     await TestBed.configureTestingModule({
       imports: [CommonModule, FormsModule, RouterModule.forRoot([])],
@@ -22,7 +32,7 @@ describe('ResourcePageComponent async rendering', () => {
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ resource })) } },
         {
           provide: ApiService,
-          useValue: { list: (key: string) => of(apiRecords[key] ?? []) },
+          useValue: api,
         },
       ],
     }).compileComponents();
@@ -30,11 +40,11 @@ describe('ResourcePageComponent async rendering', () => {
     const fixture = TestBed.createComponent(ResourcePageComponent);
     fixture.autoDetectChanges();
     await fixture.whenStable();
-    return fixture;
+    return { fixture, api };
   }
 
   it('renders passenger list rows from the API response', async () => {
-    const fixture = await renderResource('passengers', [
+    const { fixture } = await renderResource('passengers', [
       {
         passengerId: 9,
         firstName: 'Asha',
@@ -53,7 +63,7 @@ describe('ResourcePageComponent async rendering', () => {
   });
 
   it('renders airport list rows from the API response', async () => {
-    const fixture = await renderResource('airports', [
+    const { fixture } = await renderResource('airports', [
       {
         airportId: 1,
         airportCode: 'BLR',
@@ -71,7 +81,7 @@ describe('ResourcePageComponent async rendering', () => {
   });
 
   it('renders booking list rows from the API response', async () => {
-    const bookingFixture = await renderResource('bookings', [
+    const { fixture: bookingFixture } = await renderResource('bookings', [
       {
         bookingId: 2,
         pnrCode: 'DEMO01',
@@ -87,7 +97,7 @@ describe('ResourcePageComponent async rendering', () => {
   });
 
   it('renders ticket list rows from the API response', async () => {
-    const ticketFixture = await renderResource('tickets', [
+    const { fixture: ticketFixture } = await renderResource('tickets', [
       {
         ticketId: 3,
         booking: { bookingId: 2, pnrCode: 'DEMO01' },
@@ -104,5 +114,70 @@ describe('ResourcePageComponent async rendering', () => {
     expect(text).toContain('AV-DEMO01-1');
     expect(text).toContain('AI 501');
     expect(text).not.toContain('Loading records from the API');
+  });
+
+  it('asks for confirmation with the selected record label before deleting', async () => {
+    const { fixture, api } = await renderResource('airports', [
+      { airportId: 7, airportCode: 'BLR', airportName: 'Kempegowda International Airport' },
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    fixture.componentInstance.remove({ airportId: 7, airportCode: 'BLR' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('airport BLR'));
+    expect(api.remove).toHaveBeenCalledWith('airports', 7);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('airport deleted');
+    confirm.mockRestore();
+  });
+
+  it('shows the backend dependency explanation for a 409 response', async () => {
+    const dependencyMessage = 'Cannot delete this airport because 4 flights and 2 terminals reference it.';
+    const remove = vi.fn(() =>
+      throwError(() => ({
+        status: 409,
+        error: {
+          message: dependencyMessage,
+          dependencies: [
+            { entityType: 'flights', count: 4 },
+            { entityType: 'terminals', count: 2 },
+          ],
+        },
+      })),
+    );
+    const { fixture } = await renderResource('airports', [{ airportId: 8, airportCode: 'BOM' }], { remove });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    fixture.componentInstance.remove({ airportId: 8, airportCode: 'BOM' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(dependencyMessage);
+    expect(fixture.componentInstance.error).toBe(dependencyMessage);
+    expect(fixture.componentInstance.deletingId).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('hides deletion for immutable ticket and payment history and routes bookings through cancellation', async () => {
+    const protectedRows = [
+      { key: 'tickets', records: [{ ticketId: 2, ticketNumber: 'AV-TICKET-2' }] },
+      { key: 'payments', records: [{ paymentId: 3, transactionReference: 'AVPAY-3' }] },
+      { key: 'cancellations', records: [{ cancellationId: 4 }] },
+      { key: 'checkins', records: [{ checkinId: 5 }] },
+      { key: 'bookings', records: [{ bookingId: 6, pnrCode: 'AVPNR6', bookingStatus: 'Confirmed' }] },
+    ];
+    const { fixture, api } = await renderResource('bookings', protectedRows[4].records);
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    expect(buttons.some((button) => button.textContent?.trim() === 'Delete')).toBe(false);
+    expect(buttons.some((button) => button.textContent?.trim() === 'Cancel')).toBe(true);
+    for (const resource of protectedRows) {
+      fixture.componentInstance.config = fixture.componentInstance.allResources.find(
+        (item) => item.key === resource.key,
+      );
+      expect(fixture.componentInstance.canDeleteRow(resource.records[0])).toBe(false);
+    }
+    expect(api.remove).not.toHaveBeenCalled();
   });
 });

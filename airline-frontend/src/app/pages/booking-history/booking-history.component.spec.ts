@@ -5,6 +5,7 @@ import { RouterModule } from '@angular/router';
 import { of } from 'rxjs';
 import { BookingService } from '../../services/booking.service';
 import { CheckInService, BoardingPass } from '../../services/check-in.service';
+import { PaymentService } from '../../services/payment.service';
 import { BookingHistoryComponent } from './booking-history.component';
 
 describe('BookingHistoryComponent boarding passes', () => {
@@ -30,7 +31,8 @@ describe('BookingHistoryComponent boarding passes', () => {
       declarations: [BookingHistoryComponent],
       providers: [
         { provide: BookingService, useValue: { mine: () => of([booking]), lookup: () => of(null), cancel: () => of(null) } },
-        { provide: CheckInService, useValue: { boardingPasses: () => of([pass]) } },
+        { provide: CheckInService, useValue: { boardingPasses: () => of([pass]), booking: () => of(null) } },
+        { provide: PaymentService, useValue: { byBooking: () => of([]) } },
       ],
     }).compileComponents();
 
@@ -45,5 +47,50 @@ describe('BookingHistoryComponent boarding passes', () => {
     await fixture.whenStable();
     expect(print).toHaveBeenCalledOnce();
     print.mockRestore();
+  });
+
+  it('renders the booking summary, flight, passenger, payment and check-in panels', async () => {
+    const detailedBooking = {
+      ...booking,
+      passengers: [{ passengerId: 11, firstName: 'Asha', middleName: null, lastName: 'Rao', passengerType: 'Adult',
+        ticketId: 42, ticketNumber: 'AV-TKT-1001', ticketStatus: 'Issued', seatNumber: '1A', fareAmount: 4250 }],
+    };
+    const payment = {
+      paymentId: 4, bookingId: 7, pnrCode: 'AVDEMO12345', amount: 4250, method: 'UPI', status: 'SUCCESS',
+      reference: 'AVPAY-DEMO-001', paymentDate: '2026-12-13T10:00:00', refundAmount: null,
+      refundStatus: null, refundReference: null,
+    };
+    const checkInDetails = {
+      bookingId: 7, pnr: 'AVDEMO12345', bookingStatus: 'Confirmed', flightId: 21, flightNumber: 'AI 501',
+      departureAirport: 'BLR', departureCity: 'Bengaluru', arrivalAirport: 'BOM', arrivalCity: 'Mumbai',
+      departureDatetime: pass.departureDatetime, paid: true, eligible: true, eligibilityMessage: 'Check-in is available.',
+      passengers: [{ ticketId: 42, passengerName: 'Asha Rao', ticketNumber: pass.ticketNumber, seatNumber: '1A',
+        eligible: true, checkedIn: true, boardingPass: pass }],
+    };
+    await TestBed.configureTestingModule({
+      imports: [CommonModule, FormsModule, RouterModule.forRoot([])],
+      declarations: [BookingHistoryComponent],
+      providers: [
+        { provide: BookingService, useValue: { mine: () => of([detailedBooking]), lookup: () => of(detailedBooking), cancel: () => of(detailedBooking) } },
+        { provide: CheckInService, useValue: { boardingPasses: () => of([pass]), booking: () => of(checkInDetails) } },
+        { provide: PaymentService, useValue: { byBooking: () => of([payment]) } },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(BookingHistoryComponent);
+    fixture.componentInstance.pnr = 'AVDEMO12345';
+    fixture.autoDetectChanges();
+    fixture.componentInstance.lookup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.textContent).toContain('Booking Summary');
+    expect(html.textContent).toContain('Flight Details');
+    expect(html.textContent).toContain('Passenger Details');
+    expect(html.textContent).toContain('Payment Details');
+    expect(html.textContent).toContain('AVPAY-DEMO-001');
+    expect(html.textContent).toContain('Check-in Details');
+    expect(html.textContent).toContain('Checked In');
+    expect(html.textContent).toContain('View boarding pass');
   });
 });

@@ -137,8 +137,13 @@ public class CheckInService {
         List<PassengerCheckInView> people=tickets.findByBooking_BookingId(b.bookingId).stream().map(t -> {
             CheckIn c=checkIns.findByTicket_TicketId(t.ticketId).orElse(null);
             BoardingPass p=c==null?null:boardingPasses.findByCheckIn_CheckinId(c.checkinId).orElse(null);
+            boolean passengerEligible=t.seat!=null
+                    && !"Cancelled".equalsIgnoreCase(t.ticketStatus)
+                    && !"Used".equalsIgnoreCase(t.ticketStatus);
+            boolean completed=c!=null && p!=null && "Completed".equalsIgnoreCase(c.checkinStatus);
             return new PassengerCheckInView(t.ticketId,passengerName(t.passenger),t.ticketNumber,
-                    t.seat==null?t.seatNumberSnapshot:t.seat.seatNumber,c!=null,p==null?null:toView(p));
+                    t.seat==null?t.seatNumberSnapshot:t.seat.seatNumber,passengerEligible,completed,
+                    p==null?null:toView(p));
         }).toList();
         Flight f=b.tickets.stream().map(t->t.flight).filter(Objects::nonNull).findFirst().orElse(null);
         return new BookingCheckInView(b.bookingId,b.pnrCode,b.bookingStatus,f==null?null:f.flightId,

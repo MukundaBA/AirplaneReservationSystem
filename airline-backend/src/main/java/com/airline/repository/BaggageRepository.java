@@ -17,6 +17,7 @@ public interface BaggageRepository
 
     List<Baggage> findByTicket_Booking_OwnerUser_UserIdOrderByBaggageIdDesc(Long userId);
     List<Baggage> findByTicket_TicketId(Long ticketId);
+    long countByTicket_TicketId(Long ticketId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from Baggage b where b.baggageId = :id")

@@ -48,5 +48,5 @@ public class PaymentController extends CrudController<Payment> {
     @Override @GetMapping("/{id}") @PreAuthorize("hasRole('ADMIN')") public Payment getById(@PathVariable Long id) { return super.getById(id); }
     @Override @PostMapping @PreAuthorize("hasRole('ADMIN')") public Payment create(@RequestBody Payment ignored) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "Use /api/payments/initiate for simulated payments."); }
     @Override @org.springframework.web.bind.annotation.PutMapping("/{id}") @PreAuthorize("hasRole('ADMIN')") public Payment update(@PathVariable Long id, @RequestBody Payment ignored) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT, "Payment history is immutable."); }
-    @Override @org.springframework.web.bind.annotation.DeleteMapping("/{id}") @PreAuthorize("hasRole('ADMIN')") public String delete(@PathVariable Long id) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT, "Payment history cannot be deleted."); }
+    @Override @org.springframework.web.bind.annotation.DeleteMapping("/{id}") @PreAuthorize("hasRole('ADMIN')") public String delete(@PathVariable Long id) { service.delete(repository, id); return "Payment deleted"; }
 }

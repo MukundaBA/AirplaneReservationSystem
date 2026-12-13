@@ -64,6 +64,7 @@ public class BookingService {
     private final CheckInRepository checkInRepository;
     private final PaymentService paymentService;
     private final AuthUserRepository userRepository;
+    private final DeletionPolicyService deletionPolicy;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -75,7 +76,8 @@ public class BookingService {
             CancellationRefundRepository cancellationRepository,
             CheckInRepository checkInRepository,
             PaymentService paymentService,
-            AuthUserRepository userRepository) {
+            AuthUserRepository userRepository,
+            DeletionPolicyService deletionPolicy) {
         this.bookingRepository = bookingRepository;
         this.flightRepository = flightRepository;
         this.passengerRepository = passengerRepository;
@@ -86,6 +88,7 @@ public class BookingService {
         this.checkInRepository = checkInRepository;
         this.paymentService = paymentService;
         this.userRepository = userRepository;
+        this.deletionPolicy = deletionPolicy;
     }
 
     @Transactional
@@ -310,11 +313,7 @@ public class BookingService {
     public void deleteDraft(Long bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> notFound("Booking not found: " + bookingId));
-        if (bookingPassengerRepository.existsByBooking_BookingId(bookingId)
-                || !ticketRepository.findByBooking_BookingId(bookingId).isEmpty()
-                || cancellationRepository.existsByBooking_BookingId(bookingId)) {
-            throw conflict("Bookings with passenger, ticket, or cancellation history cannot be deleted. Cancel the booking instead.");
-        }
+        deletionPolicy.assertCanDelete(booking);
         bookingRepository.delete(booking);
     }
 
@@ -402,10 +401,9 @@ public class BookingService {
 
     @Transactional
     public void deleteTicket(Long ticketId) {
-        if (!ticketRepository.existsById(ticketId)) {
-            throw notFound("Ticket not found: " + ticketId);
-        }
-        throw conflict("Ticket history cannot be deleted. Cancel the booking to release its seat.");
+        Ticket ticket = ticketRepository.findById(ticketId)
+                .orElseThrow(() -> notFound("Ticket not found: " + ticketId));
+        deletionPolicy.assertCanDelete(ticket);
     }
 
     @Transactional

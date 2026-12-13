@@ -9,4 +9,5 @@ import java.util.List;
 public interface BaggageItemRepository
         extends JpaRepository<BaggageItem, BaggageItemId> {
     List<BaggageItem> findByBaggage_BaggageId(Long baggageId);
+    long countByBaggage_BaggageId(Long baggageId);
 }

@@ -26,8 +26,8 @@
       row is not proof of a processed payment.
     </aside>
     <aside class="scope-note" *ngIf="c.key === 'bookings'">
-      <strong>Cancellation uses the existing API records.</strong> Refund amounts are entered
-      manually; the backend does not calculate or process refunds.
+      <strong>Bookings with activity are kept as history.</strong> Use cancellation for confirmed
+      bookings; successful demo payments follow the configured refund policy.
     </aside>
     <aside class="scope-note" *ngIf="c.key === 'seats'">
       <strong>Seat records describe aircraft inventory.</strong> The backend has no seat
@@ -247,6 +247,7 @@
                 ><button
                   class="text-button danger-text"
                   type="button"
+                  *ngIf="canDeleteRow(row)"
                   (click)="remove(row)"
                   [disabled]="deletingId === rowId(row)"
                 >

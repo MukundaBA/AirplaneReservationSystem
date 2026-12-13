@@ -24,6 +24,7 @@ export interface ResourceConfig {
   fields: ResourceField[];
   composite?: boolean;
   compositeKeys?: [string, string];
+  deletionPolicy?: 'conditional' | 'protected' | 'workflow';
 }
 
 const relation = (
@@ -200,6 +201,7 @@ export const RESOURCES: ResourceConfig[] = [
     singular: 'booking',
     idKey: 'bookingId',
     description: 'Reservation references and booking status.',
+    deletionPolicy: 'workflow',
     fields: [
       { ...text('pnrCode', 'Booking reference (PNR)', true), readonly: true },
       date('bookingDate', 'Booking date and time', false, true),
@@ -232,6 +234,7 @@ export const RESOURCES: ResourceConfig[] = [
     singular: 'ticket',
     idKey: 'ticketId',
     description: 'Issued travel documents for a passenger and flight.',
+    deletionPolicy: 'protected',
     fields: [
       { ...relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'), readonly: true },
       {
@@ -254,6 +257,7 @@ export const RESOURCES: ResourceConfig[] = [
     idKey: 'paymentId',
     description:
       'Payment records. The backend stores records only and does not process transactions.',
+    deletionPolicy: 'protected',
     fields: [
       relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'),
       date('paymentDate', 'Payment date and time', false, true),
@@ -297,6 +301,7 @@ export const RESOURCES: ResourceConfig[] = [
     singular: 'check-in',
     idKey: 'checkinId',
     description: 'Check-in records and boarding group assignments.',
+    deletionPolicy: 'protected',
     fields: [
       relation('ticket', 'Ticket', 'tickets', 'ticketId', 'ticketNumber'),
       date('checkinDatetime', 'Check-in date and time', false, true),
@@ -311,6 +316,7 @@ export const RESOURCES: ResourceConfig[] = [
     singular: 'cancellation',
     idKey: 'cancellationId',
     description: 'Cancellation and refund records associated with bookings.',
+    deletionPolicy: 'protected',
     fields: [
       relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'),
       date('cancellationDate', 'Cancellation date and time', false, true),

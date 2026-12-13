@@ -14,6 +14,7 @@ public interface CancellationRefundRepository
         extends JpaRepository<CancellationRefund, Long> {
 
     boolean existsByBooking_BookingId(Long bookingId);
+    long countByBooking_BookingId(Long bookingId);
     Optional<CancellationRefund> findByBooking_BookingId(Long bookingId);
 
     @Query("select coalesce(sum(c.refundAmount), 0) from CancellationRefund c where c.cancellationDate >= :from and c.cancellationDate < :to and upper(c.refundStatus) in ('COMPLETED','SUCCESS','SUCCESSFUL','REFUNDED')")

@@ -41,6 +41,7 @@ public class CheckInController extends CrudController<CheckIn> {
 
     @Override @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
     public String delete(@org.springframework.web.bind.annotation.PathVariable Long id) {
-        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Check-in history cannot be deleted.");
+        service.delete(repository, id);
+        return "Check-in deleted";
     }
 }

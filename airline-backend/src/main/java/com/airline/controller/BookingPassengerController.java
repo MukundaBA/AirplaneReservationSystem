@@ -16,6 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.airline.entity.BookingPassenger;
 import com.airline.entity.BookingPassengerId;
 import com.airline.repository.BookingPassengerRepository;
+import com.airline.service.DeletionPolicyService;
+import org.springframework.transaction.annotation.Transactional;
 
 @RestController
 @RequestMapping("/api/booking-passengers")
@@ -23,9 +25,11 @@ import com.airline.repository.BookingPassengerRepository;
 public class BookingPassengerController {
 
     private final BookingPassengerRepository repository;
+    private final DeletionPolicyService deletionPolicy;
 
-    public BookingPassengerController(BookingPassengerRepository repository) {
+    public BookingPassengerController(BookingPassengerRepository repository, DeletionPolicyService deletionPolicy) {
         this.repository = repository;
+        this.deletionPolicy = deletionPolicy;
     }
 
     @GetMapping
@@ -52,6 +56,7 @@ public class BookingPassengerController {
     }
 
     @DeleteMapping("/{bookingId}/{passengerId}")
+    @Transactional
     public String delete(
             @PathVariable Long bookingId,
             @PathVariable Long passengerId) {
@@ -63,6 +68,7 @@ public class BookingPassengerController {
         if (!repository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Record not found");
         }
+        deletionPolicy.assertBookingPassengerLinkCanDelete(bookingId, passengerId);
         repository.deleteById(id);
         return "Booking passenger deleted";
     }

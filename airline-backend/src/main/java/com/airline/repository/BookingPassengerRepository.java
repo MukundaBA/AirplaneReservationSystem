@@ -13,4 +13,7 @@ public interface BookingPassengerRepository
     List<BookingPassenger> findByBooking_BookingIdOrderByPassengerSequenceAsc(Long bookingId);
 
     boolean existsByBooking_BookingId(Long bookingId);
+    long countByBooking_BookingId(Long bookingId);
+    long countByPassenger_PassengerId(Long passengerId);
+    long countByBooking_BookingIdAndPassenger_PassengerId(Long bookingId, Long passengerId);
 }

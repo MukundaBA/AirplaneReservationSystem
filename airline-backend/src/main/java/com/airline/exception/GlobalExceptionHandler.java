@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import com.airline.exception.DeletionConflictException.DeletionDependency;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,12 +26,17 @@ public class GlobalExceptionHandler {
                 : exception.getReason());
     }
 
+    @ExceptionHandler(DeletionConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleDeletionConflict(DeletionConflictException exception) {
+        return buildResponse(HttpStatus.CONFLICT, exception.getMessage(), exception.getDependencies());
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityException(
             DataIntegrityViolationException exception) {
         return buildResponse(
                 HttpStatus.CONFLICT,
-                "Operation conflicts with database constraints. Check required foreign keys and unique values.");
+                "This change conflicts with existing relationships or a unique value.");
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -54,11 +60,19 @@ public class GlobalExceptionHandler {
     private ResponseEntity<Map<String, Object>> buildResponse(
             HttpStatus status,
             String message) {
+        return buildResponse(status, message, null);
+    }
+
+    private ResponseEntity<Map<String, Object>> buildResponse(
+            HttpStatus status,
+            String message,
+            java.util.List<DeletionDependency> dependencies) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", LocalDateTime.now().toString());
         body.put("status", status.value());
         body.put("error", status.getReasonPhrase());
         body.put("message", message);
+        if (dependencies != null) body.put("dependencies", dependencies);
         return ResponseEntity.status(status).body(body);
     }
 }

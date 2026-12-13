@@ -7,11 +7,18 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.Id;
 
 @Service
 public class CrudService {
+
+    private final DeletionPolicyService deletionPolicy;
+
+    public CrudService(DeletionPolicyService deletionPolicy) {
+        this.deletionPolicy = deletionPolicy;
+    }
 
     public <T, ID> List<T> getAll(JpaRepository<T, ID> repository) {
         return repository.findAll();
@@ -38,9 +45,12 @@ public class CrudService {
         return repository.save(entity);
     }
 
+    @Transactional
     public <T, ID> void delete(JpaRepository<T, ID> repository, ID id) {
         T entity = getById(repository, id);
+        deletionPolicy.assertCanDelete(entity);
         repository.delete(entity);
+        repository.flush();
     }
 
     private void assignId(Object entity, Long id) {

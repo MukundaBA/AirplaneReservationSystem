@@ -14,6 +14,8 @@ import jakarta.persistence.LockModeType;
 public interface SeatRepository
         extends JpaRepository<Seat, Long> {
 
+    long countByAircraft_AircraftId(Long aircraftId);
+
     List<Seat> findByAircraft_AircraftIdOrderBySeatNumberAsc(Long aircraftId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
