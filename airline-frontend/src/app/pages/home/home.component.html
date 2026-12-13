@@ -1,0 +1,165 @@
+<main>
+  <section class="hero-section">
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> A BETTER WAY TO FLY</div>
+        <h1>Make room for<br /><em>what's next.</em></h1>
+        <p class="hero-description">Find your route, choose your moment, and let the journey begin. Your next destination is closer than you think.</p>
+        <a class="hero-link" href="#flight-search">Explore flights <span aria-hidden="true">↘</span></a>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-orbit orbit-one"></div>
+        <div class="art-orbit orbit-two"></div>
+        <div class="art-sun"></div>
+        <div class="art-plane">✈</div>
+        <div class="art-route route-one"></div>
+        <div class="art-route route-two"></div>
+        <div class="destination-card">
+          <span class="destination-kicker">THE WORLD IS OPEN</span>
+          <strong>Where to<br />next?</strong>
+          <span class="destination-arrow">↗</span>
+        </div>
+        <div class="art-coordinate">12° 58' N&nbsp;&nbsp; 77° 35' E</div>
+      </div>
+    </div>
+    <div class="hero-bottom-glow"></div>
+  </section>
+
+  <section class="search-section" id="flight-search" aria-labelledby="search-title">
+    <div class="search-card">
+      <div class="search-heading">
+        <div>
+          <span class="section-kicker">LET'S GET YOU THERE</span>
+          <h2 id="search-title">Find your flight</h2>
+        </div>
+        <span class="trip-label"><span class="trip-dot"></span> One-way search</span>
+      </div>
+
+      <form class="search-form" (ngSubmit)="searchFlights()">
+        <div class="field-group airport-field">
+          <label for="fromAirport">FROM</label>
+          <div class="select-wrap">
+            <span class="field-icon" aria-hidden="true">⌖</span>
+            <select id="fromAirport" name="fromAirport" [(ngModel)]="fromAirportId" required>
+              <option [ngValue]="null" disabled>{{ loadingAirports ? 'Loading airports...' : 'Choose departure' }}</option>
+              <option *ngFor="let airport of airports" [ngValue]="airport.airportId">{{ airportLabel(airport) }}</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="swap-button" type="button" (click)="swapAirports()" aria-label="Swap departure and destination">
+          <span aria-hidden="true">⇄</span>
+        </button>
+
+        <div class="field-group airport-field">
+          <label for="toAirport">TO</label>
+          <div class="select-wrap">
+            <span class="field-icon destination-icon" aria-hidden="true">⌖</span>
+            <select id="toAirport" name="toAirport" [(ngModel)]="toAirportId" required>
+              <option [ngValue]="null" disabled>Choose destination</option>
+              <option *ngFor="let airport of airports" [ngValue]="airport.airportId">{{ airportLabel(airport) }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group date-field">
+          <label for="departureDate">DEPARTURE</label>
+          <div class="select-wrap">
+            <span class="field-icon" aria-hidden="true">▦</span>
+            <input id="departureDate" name="departureDate" type="date" [(ngModel)]="departureDate" required />
+          </div>
+        </div>
+
+        <button class="search-button" type="submit" [disabled]="loadingFlights || loadingAirports || airports.length === 0">
+          <span *ngIf="!loadingFlights">Search flights <span aria-hidden="true">→</span></span>
+          <span *ngIf="loadingFlights">Searching...</span>
+        </button>
+      </form>
+
+      <p class="airport-status" *ngIf="loadingAirports">Connecting to airport directory...</p>
+      <div class="inline-error" *ngIf="airportError" role="alert">
+        <span>{{ airportError }}</span>
+        <button type="button" (click)="loadAirports()">Retry</button>
+      </div>
+      <p class="inline-error" *ngIf="searchError" role="alert">{{ searchError }}</p>
+    </div>
+  </section>
+
+  <section class="results-section" *ngIf="results !== null || loadingFlights" aria-live="polite">
+    <div class="results-heading" *ngIf="results !== null">
+      <div>
+        <span class="section-kicker">YOUR OPTIONS</span>
+        <h2>{{ results.length }} {{ results.length === 1 ? 'flight' : 'flights' }} found</h2>
+      </div>
+      <span class="results-date">{{ departureDate | date:'EEE, d MMM y' }}</span>
+    </div>
+
+    <div class="loading-card" *ngIf="loadingFlights">
+      <span class="loading-spinner"></span>
+      <span>Checking available flights...</span>
+    </div>
+
+    <div class="empty-results" *ngIf="results !== null && results.length === 0">
+      <div class="empty-icon">✈</div>
+      <h3>No flights found for this route</h3>
+      <p>Try another date or choose a different pair of airports.</p>
+    </div>
+
+    <article class="flight-card" *ngFor="let flight of results ?? []; trackBy: trackFlight">
+      <div class="flight-topline">
+        <span class="flight-number">{{ flight.flightNumber || 'Flight' }}</span>
+        <span class="flight-status" [class.cancelled]="(flight.flightStatus ?? '').toLowerCase().includes('cancel')">{{ flight.flightStatus || 'Status not provided' }}</span>
+      </div>
+      <div class="flight-main">
+        <div class="flight-point">
+          <strong>{{ flight.departureDatetime | date:'HH:mm' }}</strong>
+          <span>{{ flight.departureAirport?.airportCode }}</span>
+          <small>{{ flight.departureAirport?.city }}</small>
+        </div>
+        <div class="flight-duration">
+          <small>{{ formatDuration(flight.flightDurationMinutes) }}</small>
+          <div class="duration-line"><span></span><i>✈</i></div>
+          <small>Flight segment</small>
+        </div>
+        <div class="flight-point arrival-point">
+          <strong>{{ flight.arrivalDatetime | date:'HH:mm' }}</strong>
+          <span>{{ flight.arrivalAirport?.airportCode }}</span>
+          <small>{{ flight.arrivalAirport?.city }}</small>
+        </div>
+      </div>
+      <div class="flight-bottomline">
+        <span>{{ flight.departureDatetime | date:'EEE, d MMM y' }}</span>
+        <span *ngIf="flight.aircraft?.aircraftModel">Aircraft: {{ flight.aircraft.aircraftModel }}</span>
+        <span *ngIf="flight.departureTerminal?.terminalName">Departure: {{ flight.departureTerminal.terminalName }}</span>
+      </div>
+    </article>
+  </section>
+
+  <section class="intro-section" *ngIf="results === null">
+    <div class="intro-heading">
+      <span class="section-kicker">TRAVEL, MADE SIMPLE</span>
+      <h2>Every journey starts<br />with a possibility.</h2>
+    </div>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <span class="feature-number">01</span>
+        <div class="feature-icon">⌕</div>
+        <h3>Find your route</h3>
+        <p>Search flights by departure, destination and travel date.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-number">02</span>
+        <div class="feature-icon">⌑</div>
+        <h3>Choose your seat</h3>
+        <p>Explore the available seat options for your selected flight.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-number">03</span>
+        <div class="feature-icon">↗</div>
+        <h3>Travel with ease</h3>
+        <p>Keep your booking reference and journey details together.</p>
+      </article>
+    </div>
+  </section>
+</main>

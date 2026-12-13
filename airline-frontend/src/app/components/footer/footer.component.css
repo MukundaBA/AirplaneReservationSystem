@@ -1,0 +1,13 @@
+:host { display: block; }
+.site-footer { background: #10233f; color: #dce5f1; margin-top: 72px; }
+.footer-inner {
+  width: min(1180px, calc(100% - 48px)); min-height: 150px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 28px;
+}
+.footer-logo { color: #fff; font-weight: 850; letter-spacing: .12em; text-decoration: none; font-size: 16px; }
+.footer-logo span { color: #ef8757; }
+.footer-brand p { margin: 10px 0 0; color: #9fb0c5; font-size: 12px; }
+.footer-note { display: flex; flex-direction: column; gap: 9px; text-align: right; }
+.footer-note span { color: #f0a17b; font-size: 9px; letter-spacing: .18em; font-weight: 800; }
+.footer-note small { color: #9fb0c5; font-size: 11px; }
+@media (max-width: 600px) { .footer-inner { width: calc(100% - 32px); padding: 28px 0; align-items: flex-start; flex-direction: column; } .footer-note { text-align: left; } }
