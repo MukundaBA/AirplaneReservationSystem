@@ -132,6 +132,7 @@
         <span>{{ flight.departureDatetime | date:'EEE, d MMM y' }}</span>
         <span *ngIf="flight.aircraft?.aircraftModel">Aircraft: {{ flight.aircraft.aircraftModel }}</span>
         <span *ngIf="flight.departureTerminal?.terminalName">Departure: {{ flight.departureTerminal.terminalName }}</span>
+        <a class="flight-select-link" [routerLink]="['/book']" [queryParams]="{ flightId: flight.flightId }">Select flight <span aria-hidden="true">→</span></a>
       </div>
     </article>
   </section>

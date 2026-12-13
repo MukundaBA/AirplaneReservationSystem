@@ -9,5 +9,8 @@
 .footer-brand p { margin: 10px 0 0; color: #9fb0c5; font-size: 12px; }
 .footer-note { display: flex; flex-direction: column; gap: 9px; text-align: right; }
 .footer-note span { color: #f0a17b; font-size: 9px; letter-spacing: .18em; font-weight: 800; }
+.footer-links { display: flex; gap: 14px; justify-content: flex-end; }
+.footer-links a { color: #bac9d5; font-size: 10px; text-decoration: none; }
+.footer-links a:hover { color: #fff; }
 .footer-note small { color: #9fb0c5; font-size: 11px; }
-@media (max-width: 600px) { .footer-inner { width: calc(100% - 32px); padding: 28px 0; align-items: flex-start; flex-direction: column; } .footer-note { text-align: left; } }
+@media (max-width: 600px) { .footer-inner { width: calc(100% - 32px); padding: 28px 0; align-items: flex-start; flex-direction: column; } .footer-note { text-align: left; } .footer-links { justify-content: flex-start; flex-wrap: wrap; } }

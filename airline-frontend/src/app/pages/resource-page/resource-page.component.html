@@ -1,0 +1,313 @@
+<main class="workspace-page" *ngIf="config as c; else missing">
+  <div class="workspace-shell">
+    <div class="workspace-top">
+      <a [routerLink]="adminMode ? '/admin' : '/'" class="back-link"
+        >← {{ adminMode ? 'Admin workspace' : 'Home' }}</a
+      ><span class="access-note" *ngIf="adminMode">Project demo · no authentication</span>
+    </div>
+    <section class="page-heading">
+      <div>
+        <span class="section-kicker">DATA MANAGEMENT</span>
+        <h1>{{ c.label }}</h1>
+        <p>{{ c.description }}</p>
+      </div>
+      <button class="primary-button" type="button" (click)="beginCreate()">
+        ＋ Add {{ c.singular }}
+      </button>
+    </section>
+    <div class="notice error-notice" *ngIf="error" role="alert">
+      <span>{{ error }}</span
+      ><button type="button" (click)="error = ''" aria-label="Dismiss">×</button>
+    </div>
+    <div class="notice success-notice" *ngIf="notice" role="status">{{ notice }}</div>
+    <aside class="scope-note" *ngIf="c.key === 'payments'">
+      <strong>Demo records only.</strong> The backend does not connect to a payment gateway. A saved
+      row is not proof of a processed payment.
+    </aside>
+    <aside class="scope-note" *ngIf="c.key === 'bookings'">
+      <strong>Cancellation uses the existing API records.</strong> Refund amounts are entered
+      manually; the backend does not calculate or process refunds.
+    </aside>
+    <aside class="scope-note" *ngIf="c.key === 'seats'">
+      <strong>Seat records describe aircraft inventory.</strong> The backend has no seat
+      availability endpoint; flight-specific occupied seats are inferred from ticket records.
+    </aside>
+    <section class="editor-card" id="resource-form" *ngIf="showForm">
+      <div class="editor-heading">
+        <div>
+          <span class="section-kicker">{{ editing ? 'UPDATE RECORD' : 'NEW RECORD' }}</span>
+          <h2>{{ editing ? 'Edit' : 'Add' }} {{ c.singular }}</h2>
+        </div>
+        <button class="icon-button" type="button" (click)="cancelForm()" aria-label="Close form">
+          ×
+        </button>
+      </div>
+      <form (ngSubmit)="save()" #recordForm="ngForm">
+        <div class="form-grid">
+          <div class="form-field" *ngFor="let field of c.fields; trackBy: trackField">
+            <label [for]="fieldInputId(field)"
+              >{{ field.label }}<span *ngIf="field.required"> *</span></label
+            >
+            <select
+              *ngIf="field.kind === 'relation'"
+              [id]="fieldInputId(field)"
+              [name]="field.key"
+              [(ngModel)]="form[field.key]"
+              [required]="field.required ?? false"
+            >
+              <option value="">
+                {{ field.optional ? 'None' : 'Choose ' + field.label.toLowerCase() }}
+              </option>
+              <option
+                *ngFor="let item of references[field.resource!] ?? []"
+                [value]="referenceId(field, item)"
+              >
+                {{ referenceLabel(field, item) }}
+              </option>
+            </select>
+            <select
+              *ngIf="field.options"
+              [id]="fieldInputId(field)"
+              [name]="field.key"
+              [(ngModel)]="form[field.key]"
+              [required]="field.required ?? false"
+            >
+              <option value="">Choose {{ field.label.toLowerCase() }}</option>
+              <option *ngFor="let option of field.options" [value]="option">{{ option }}</option>
+            </select>
+            <textarea
+              *ngIf="field.kind === 'textarea'"
+              [id]="fieldInputId(field)"
+              [name]="field.key"
+              [(ngModel)]="form[field.key]"
+              [required]="field.required ?? false"
+              rows="3"
+            ></textarea>
+            <input
+              *ngIf="field.kind !== 'relation' && !field.options && field.kind !== 'textarea'"
+              [id]="fieldInputId(field)"
+              [name]="field.key"
+              [type]="field.kind === 'list' ? 'text' : inputType(field)"
+              [(ngModel)]="form[field.key]"
+              [required]="field.required ?? false"
+              [step]="field.kind === 'number' ? 'any' : null"
+              [min]="field.key === 'manufacturingYear' ? 1900 : field.kind === 'number' ? 0 : null"
+              [placeholder]="field.kind === 'list' ? 'Enter values separated by commas' : ''"
+            />
+            <small *ngIf="field.hint">{{ field.hint }}</small>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="secondary-button" type="button" (click)="cancelForm()">Cancel</button
+          ><button class="primary-button" type="submit" [disabled]="recordForm.invalid || saving">
+            <span *ngIf="!saving">{{ editing ? 'Save changes' : 'Create record' }}</span
+            ><span *ngIf="saving">Saving…</span>
+          </button>
+        </div>
+      </form>
+    </section>
+    <section
+      class="editor-card cancellation-card"
+      id="cancellation-form"
+      *ngIf="c.key === 'bookings' && cancellationTarget"
+    >
+      <div class="editor-heading">
+        <div>
+          <span class="section-kicker">CANCELLATION REQUEST</span>
+          <h2>Cancel booking {{ cancellationTarget.pnrCode }}</h2>
+          <p>This creates a refund request and then updates the booking status.</p>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          (click)="cancellationTarget = null"
+          aria-label="Close form"
+        >
+          ×
+        </button>
+      </div>
+      <form (ngSubmit)="submitCancellation()">
+        <div class="form-grid cancellation-grid">
+          <div class="form-field">
+            <label for="cancelReason">Cancellation reason *</label
+            ><textarea
+              id="cancelReason"
+              name="cancelReason"
+              [(ngModel)]="cancellationReason"
+              rows="3"
+              required
+            ></textarea>
+          </div>
+          <div class="form-field">
+            <label for="refundAmount">Refund amount (optional)</label
+            ><input
+              id="refundAmount"
+              name="refundAmount"
+              type="number"
+              min="0"
+              step="0.01"
+              [(ngModel)]="refundAmount"
+            /><small
+              >Enter only an amount agreed for this demo. No refund is calculated or
+              transferred.</small
+            >
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="secondary-button" type="button" (click)="cancellationTarget = null">
+            Keep booking</button
+          ><button
+            class="primary-button cancel-submit"
+            type="submit"
+            [disabled]="!cancellationReason.trim() || cancelling"
+          >
+            {{ cancelling ? 'Saving cancellation…' : 'Confirm cancellation' }}
+          </button>
+        </div>
+      </form>
+    </section>
+    <section class="data-card">
+      <div class="data-toolbar">
+        <div>
+          <h2>Records</h2>
+          <p>
+            {{ filteredRows.length }} of {{ rows.length }}
+            {{ rows.length === 1 ? 'record' : 'records' }}
+          </p>
+        </div>
+        <div class="toolbar-actions">
+          <label class="search-box"
+            ><span aria-hidden="true">⌕</span
+            ><input
+              type="search"
+              [(ngModel)]="search"
+              placeholder="Search records"
+              aria-label="Search records" /></label
+          ><button
+            class="secondary-button refresh-button"
+            type="button"
+            (click)="loadRows()"
+            [disabled]="loading"
+          >
+            ↻ Refresh
+          </button>
+        </div>
+      </div>
+      <div class="loading-state" *ngIf="loading">
+        <span class="loading-spinner"></span> Loading records from the API…
+      </div>
+      <div class="empty-state" *ngIf="!loading && rows.length === 0">
+        <div class="empty-mark">✦</div>
+        <h3>No {{ c.label.toLowerCase() }} yet</h3>
+        <p>When records are available from the backend, they’ll appear here.</p>
+        <button class="secondary-button" type="button" (click)="beginCreate()">
+          Add the first {{ c.singular }}
+        </button>
+      </div>
+      <div
+        class="empty-state compact-empty"
+        *ngIf="!loading && rows.length > 0 && filteredRows.length === 0"
+      >
+        <h3>No matches</h3>
+        <p>Try a different search term.</p>
+      </div>
+      <div class="table-scroll" *ngIf="!loading && filteredRows.length">
+        <table>
+          <thead>
+            <tr>
+              <th *ngFor="let field of c.fields">{{ field.label }}</th>
+              <th class="actions-column">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let row of filteredRows; trackBy: trackRow">
+              <td *ngFor="let field of c.fields">
+                <span class="cell-text" [title]="valueText(row, field)">{{
+                  valueText(row, field)
+                }}</span>
+              </td>
+              <td class="row-actions">
+                <button
+                  class="text-button"
+                  type="button"
+                  *ngIf="c.key === 'tickets'"
+                  (click)="printTicket(row)"
+                >
+                  Print</button
+                ><button
+                  class="text-button"
+                  type="button"
+                  *ngIf="c.key === 'bookings' && row.bookingStatus !== 'Cancelled'"
+                  (click)="beginCancellation(row)"
+                >
+                  Cancel</button
+                ><button
+                  class="text-button"
+                  type="button"
+                  *ngIf="!c.composite"
+                  (click)="beginEdit(row)"
+                >
+                  Edit</button
+                ><button
+                  class="text-button danger-text"
+                  type="button"
+                  (click)="remove(row)"
+                  [disabled]="deletingId === rowId(row)"
+                >
+                  {{ deletingId === rowId(row) ? 'Deleting…' : 'Delete' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="composite-note" *ngIf="c.composite">
+        This resource uses a composite key. The API supports list, create and delete only.
+      </p>
+    </section>
+    <section class="print-ticket" *ngIf="printedTicket as ticket">
+      <button class="secondary-button no-print" type="button" (click)="printedTicket = null">
+        Close ticket
+      </button>
+      <div class="print-ticket-inner">
+        <span class="section-kicker">AEROVISTA · E-TICKET</span>
+        <h2>
+          {{ ticket.flight?.departureAirport?.city }} <span>→</span>
+          {{ ticket.flight?.arrivalAirport?.city }}
+        </h2>
+        <div class="print-ticket-grid">
+          <div>
+            <small>PASSENGER</small
+            ><strong>{{ ticket.passenger?.firstName }} {{ ticket.passenger?.lastName }}</strong>
+          </div>
+          <div>
+            <small>BOOKING REFERENCE</small><strong>{{ ticket.booking?.pnrCode }}</strong>
+          </div>
+          <div>
+            <small>FLIGHT</small><strong>{{ ticket.flight?.flightNumber }}</strong>
+          </div>
+          <div>
+            <small>DEPARTURE</small
+            ><strong>{{ ticket.flight?.departureDatetime | date: 'EEE, d MMM y · HH:mm' }}</strong>
+          </div>
+          <div>
+            <small>SEAT</small><strong>{{ ticket.seat?.seatNumber }}</strong>
+          </div>
+          <div>
+            <small>TICKET NUMBER</small><strong>{{ ticket.ticketNumber }}</strong>
+          </div>
+        </div>
+        <p>This printable ticket reflects the record stored in the airline reservation database.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<ng-template #missing
+  ><main class="workspace-page">
+    <div class="workspace-shell">
+      <h1>Section unavailable</h1>
+      <p>This section does not map to an API resource.</p>
+      <a routerLink="/admin" class="back-link">Return to admin workspace</a>
+    </div>
+  </main></ng-template
+>

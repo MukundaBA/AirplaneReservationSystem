@@ -1,14 +1,126 @@
 <main class="admin-page">
   <div class="admin-shell">
-    <span class="section-kicker">SYSTEM MANAGEMENT</span>
-    <h1>Admin workspace</h1>
-    <p class="intro">The management area is set up. The next development stage is to connect these sections to the airline REST APIs.</p>
-    <div class="admin-grid">
-      <article><span>01</span><h2>Flight operations</h2><p>Manage airports, aircraft, terminals and scheduled flights.</p><small>Next module</small></article>
-      <article><span>02</span><h2>Passenger records</h2><p>View and maintain passenger contact and identity details.</p><small>Next module</small></article>
-      <article><span>03</span><h2>Reservations</h2><p>Review bookings, booking passengers and issued tickets.</p><small>Next module</small></article>
-      <article><span>04</span><h2>Services</h2><p>Manage payments, baggage, check-ins and notifications.</p><small>Next module</small></article>
+    <div class="admin-overline">
+      <span class="section-kicker">AEROVISTA OPERATIONS</span
+      ><span class="demo-pill">PROJECT DEMO · UNRESTRICTED</span>
     </div>
-    <a routerLink="/" class="back-link">← Back to home</a>
+    <section class="admin-hero">
+      <div>
+        <h1>Operations<br /><em>workspace.</em></h1>
+        <p>
+          Manage the records behind every journey. Changes are saved directly through the connected
+          airline API.
+        </p>
+      </div>
+      <div class="admin-orbit" aria-hidden="true"><span>✈</span></div>
+    </section>
+    <div class="overview-status" *ngIf="countError" role="status">
+      <span>Overview totals could not load.</span
+      ><button type="button" (click)="loadOverview()">Retry</button>
+    </div>
+    <section class="overview-grid" aria-label="Database overview">
+      <article>
+        <span>Scheduled flights</span><strong>{{ loading ? '…' : count('flights') }}</strong
+        ><small>From flight records</small>
+      </article>
+      <article>
+        <span>Passengers</span><strong>{{ loading ? '…' : count('passengers') }}</strong
+        ><small>Registered travelers</small>
+      </article>
+      <article>
+        <span>Bookings</span><strong>{{ loading ? '…' : count('bookings') }}</strong
+        ><small>Reservation records</small>
+      </article>
+      <article>
+        <span>Tickets</span><strong>{{ loading ? '…' : count('tickets') }}</strong
+        ><small>Issued ticket records</small>
+      </article>
+    </section>
+    <section class="resource-group">
+      <div class="group-heading">
+        <div>
+          <span class="section-kicker">01 · NETWORK & FLEET</span>
+          <h2>Flight operations</h2>
+        </div>
+        <p>Plan airports, aircraft, seating and scheduled routes.</p>
+      </div>
+      <div class="resource-grid">
+        <a
+          class="resource-card"
+          *ngFor="let resource of operations; trackBy: trackResource"
+          [routerLink]="['/admin', resource.key]"
+          ><span class="resource-icon">{{
+            resource.key === 'flights'
+              ? '↗'
+              : resource.key === 'airports'
+                ? '⌖'
+                : resource.key === 'seats'
+                  ? '▦'
+                  : '✦'
+          }}</span
+          ><span class="resource-title">{{ resource.label }}</span
+          ><span class="resource-description">{{ resource.description }}</span
+          ><span class="resource-open">Manage records <b>→</b></span></a
+        >
+      </div>
+    </section>
+    <section class="resource-group">
+      <div class="group-heading">
+        <div>
+          <span class="section-kicker">02 · TRAVELERS & RESERVATIONS</span>
+          <h2>Passenger journeys</h2>
+        </div>
+        <p>Review customer profiles, booking references and tickets.</p>
+      </div>
+      <div class="resource-grid">
+        <a
+          class="resource-card"
+          *ngFor="let resource of journeys; trackBy: trackResource"
+          [routerLink]="['/admin', resource.key]"
+          ><span class="resource-icon">{{
+            resource.key === 'passengers' ? '◎' : resource.key === 'tickets' ? '▤' : '◇'
+          }}</span
+          ><span class="resource-title">{{ resource.label }}</span
+          ><span class="resource-description">{{ resource.description }}</span
+          ><span class="resource-open">Manage records <b>→</b></span></a
+        >
+      </div>
+    </section>
+    <section class="resource-group">
+      <div class="group-heading">
+        <div>
+          <span class="section-kicker">03 · AIRPORT SERVICES</span>
+          <h2>Journey services</h2>
+        </div>
+        <p>Access check-in, baggage, payment and notification records.</p>
+      </div>
+      <div class="resource-grid">
+        <a
+          class="resource-card"
+          *ngFor="let resource of services; trackBy: trackResource"
+          [routerLink]="['/admin', resource.key]"
+          ><span class="resource-icon">{{
+            resource.key === 'notifications'
+              ? '✉'
+              : resource.key === 'payments'
+                ? '＄'
+                : resource.key === 'baggage' || resource.key === 'baggage-items'
+                  ? '▱'
+                  : '✓'
+          }}</span
+          ><span class="resource-title">{{ resource.label }}</span
+          ><span class="resource-description">{{ resource.description }}</span
+          ><span class="resource-open">Manage records <b>→</b></span></a
+        >
+      </div>
+    </section>
+    <aside class="admin-limit">
+      <span>ⓘ</span>
+      <p>
+        <strong>Demo access notice</strong><br />This admin workspace has no authentication or role
+        restrictions because the backend does not provide them. CRUD changes are sent to the project
+        database.
+      </p>
+    </aside>
   </div>
 </main>

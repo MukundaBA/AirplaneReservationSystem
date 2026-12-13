@@ -12,10 +12,13 @@
     <nav class="main-nav" aria-label="Main navigation">
       <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
       <a routerLink="/" fragment="flight-search">Flights</a>
+      <a routerLink="/manage/passengers" routerLinkActive="active">Travelers</a>
+      <a routerLink="/manage/bookings" routerLinkActive="active">Bookings</a>
+      <a routerLink="/check-in" routerLinkActive="active">Check-in</a>
       <a routerLink="/admin" routerLinkActive="active">Admin</a>
     </nav>
 
-    <a class="header-cta" routerLink="/" fragment="flight-search">
+    <a class="header-cta" routerLink="/book">
       <span>Book a flight</span>
       <span aria-hidden="true">↗</span>
     </a>

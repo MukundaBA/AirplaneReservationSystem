@@ -1,0 +1,42 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  private readonly base = environment.apiUrl;
+
+  list<T = Record<string, any>>(resource: string): Observable<T[]> {
+    return this.http.get<T[]>(`${this.base}/${resource}`);
+  }
+  get<T = Record<string, any>>(resource: string, id: number | string): Observable<T> {
+    return this.http.get<T>(`${this.base}/${resource}/${id}`);
+  }
+  create<T = Record<string, any>>(resource: string, body: unknown): Observable<T> {
+    return this.http.post<T>(`${this.base}/${resource}`, body);
+  }
+  update<T = Record<string, any>>(
+    resource: string,
+    id: number | string,
+    body: unknown,
+  ): Observable<T> {
+    return this.http.put<T>(`${this.base}/${resource}/${id}`, body);
+  }
+  remove(resource: string, id: number | string): Observable<string> {
+    return this.http.delete(`${this.base}/${resource}/${id}`, { responseType: 'text' });
+  }
+  removeComposite(
+    resource: string,
+    first: number | string,
+    second: number | string,
+  ): Observable<string> {
+    return this.http.delete(`${this.base}/${resource}/${first}/${second}`, {
+      responseType: 'text',
+    });
+  }
+  createBookingPassenger(body: unknown): Observable<Record<string, any>> {
+    return this.create('booking-passengers', body);
+  }
+}

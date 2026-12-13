@@ -22,7 +22,7 @@
 .brand-mark svg { width: 25px; height: 25px; fill: #2159a8; }
 .brand-name { font-size: 17px; letter-spacing: .12em; font-weight: 850; }
 .brand-name span { color: #ef8757; }
-.main-nav { display: flex; align-items: center; gap: 34px; }
+.main-nav { display: flex; align-items: center; gap: 22px; }
 .main-nav a { color: #687487; text-decoration: none; font-size: 13px; font-weight: 650; transition: color .2s ease; }
 .main-nav a:hover, .main-nav a.active { color: #1c4d8f; }
 .header-cta {
@@ -32,9 +32,10 @@
 }
 .header-cta:hover { background: #245b9e; transform: translateY(-1px); }
 @media (max-width: 680px) {
-  .header-inner { width: min(100% - 32px, 1180px); min-height: 68px; gap: 10px; }
-  .brand-name { font-size: 14px; }
-  .main-nav { gap: 14px; }
-  .main-nav a { font-size: 11px; }
+  .header-inner { width: min(100% - 24px, 1180px); min-height: 68px; gap: 10px; flex-wrap: wrap; padding: 10px 0; }
+  .brand-name { font-size: 13px; }
+  .main-nav { order: 2; width: 100%; overflow-x: auto; gap: 20px; padding: 3px 0; scrollbar-width: none; }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .main-nav a { flex: none; font-size: 11px; }
   .header-cta { display: none; }
 }

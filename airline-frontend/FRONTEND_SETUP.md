@@ -1,66 +1,49 @@
-# AeroVista – Angular frontend setup
+# AeroVista frontend
 
-This is the first frontend implementation stage for the Airline Reservation Management System.
+The Angular 22 app remains NgModule-based and uses the Spring Boot API at `http://localhost:8081/api` (configured in `src/environments/environment.ts`).
 
-## Requirements
-- Node.js compatible with the Angular 22 project dependencies
-- MySQL running with `airline_db` available
-- Spring Boot backend running on `http://localhost:8081`
+## Run the application
 
-## Start the frontend
-From the `airline-frontend` directory:
+Start MySQL and the backend in one terminal:
 
 ```bash
-npm install
-ng serve
+cd airline-backend
+./mvnw spring-boot:run
+```
+
+Install frontend dependencies and start Angular in another terminal:
+
+```bash
+cd airline-frontend
+npm ci
+npm start
 ```
 
 Open `http://localhost:4200`.
 
-## API configuration
-The API base URL is defined in:
+## Frontend areas
 
-`src/environments/environment.ts`
+- Home: search live airport and flight records; select a returned flight to book.
+- Booking: select passenger records and aircraft seats, create a booking, booking-passenger links and tickets, and optionally save a payment record marked `Demo only`.
+- Traveler and record pages: `/manage/:resource` supports searchable API-backed lists and the CRUD operations the backend exposes.
+- Check-in: look up by PNR, create a check-in record for a ticket, and print a boarding-pass-style view of stored ticket/check-in details.
+- Admin: `/admin` provides database record counts and links to every backend resource. `/admin/:resource` provides the same CRUD interface. The backend has no authentication, so this area is unrestricted.
 
-```ts
-apiUrl: 'http://localhost:8081/api'
+Resource keys include `passengers`, `airports`, `terminals`, `aircraft`, `seats`, `flights`, `bookings`, `booking-passengers`, `tickets`, `payments`, `baggage`, `checkins`, `cancellations`, `baggage-items`, and `notifications`.
+
+## Backend limits reflected in the UI
+
+- Flight search filters the records returned by `GET /flights`; there is no search endpoint.
+- Flights do not have a fare field. The booking form asks for a user-entered fare amount; it is not a backend quote.
+- The backend requires the client to provide a unique PNR and does not provide a booking workflow or transaction spanning the booking, passenger links and tickets. A failed later request can leave earlier records saved; the UI reports partial completion.
+- There is no seat-availability endpoint. The booking form filters aircraft seat inventory against existing ticket records and the backend enforces the flight/seat uniqueness constraint when a ticket is saved.
+- Payments and refunds are database records only. No external payment or refund is processed. The booking form saves optional demo payments with status `Demo only`.
+- Check-in writes a check-in record. The API does not verify travel documents, airport operating windows, gates or live flight status.
+- Composite-key resources (`booking-passengers`, `baggage-items`) support list/create/delete only; their edit actions are omitted.
+
+## Checks
+
+```bash
+npm test -- --watch=false
+npm run build
 ```
-
-The current home page uses:
-- `GET /api/airports`
-- `GET /api/flights`
-
-The uploaded backend controllers allow CORS from `http://localhost:4200`.
-
-## Current implementation
-- NgModule-based Angular application (not standalone components)
-- Home page with responsive navigation and flight-search form
-- Airport dropdowns are populated by the backend
-- Flight results are filtered in the browser by origin, destination and departure date
-- Admin workspace placeholder route at `/admin`
-- Typed `Airport` and `Flight` interfaces and corresponding HTTP services
-
-## Important backend behavior
-- Flight search is currently implemented in the browser by retrieving `GET /api/flights` and filtering the returned records. The backend does not expose a dedicated search endpoint.
-- The backend's `Flight` model has nested `departureAirport` and `arrivalAirport` objects, and a `flightDurationMinutes` derived property.
-- The `Flight` entity does not contain a fare/price property, so the current results page does not invent or display ticket prices.
-- Seat availability, booking creation, payments and ticket issuance are not yet wired into the UI.
-
-## Project files added
-- `src/environments/environment.ts`
-- `src/app/models/airport.model.ts`
-- `src/app/models/flight.model.ts`
-- `src/app/services/airport.service.ts`
-- `src/app/services/flight.service.ts`
-- `src/app/components/navbar/*`
-- `src/app/components/footer/*`
-- `src/app/pages/home/*`
-- `src/app/pages/admin/*`
-
-## Next development stage
-1. Verify airport and flight search against the running backend.
-2. Add a flight details/selection step.
-3. Load seats for the selected aircraft and determine booked seats from tickets.
-4. Add passenger form and booking creation.
-5. Add booking-passenger associations, tickets and payment records.
-6. Build admin CRUD pages using reusable list/form patterns.

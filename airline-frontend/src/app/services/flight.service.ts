@@ -12,4 +12,16 @@ export class FlightService {
   getAll(): Observable<Flight[]> {
     return this.http.get<Flight[]>(this.endpoint);
   }
+
+  create(flight: Partial<Flight>): Observable<Flight> {
+    return this.http.post<Flight>(this.endpoint, flight);
+  }
+
+  update(id: number, flight: Partial<Flight>): Observable<Flight> {
+    return this.http.put<Flight>(`${this.endpoint}/${id}`, flight);
+  }
+
+  delete(id: number): Observable<string> {
+    return this.http.delete(`${this.endpoint}/${id}`, { responseType: 'text' });
+  }
 }
