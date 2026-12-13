@@ -1,6 +1,7 @@
 package com.airline.repository;
 
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.Lock;
@@ -37,4 +38,13 @@ public interface TicketRepository
     Optional<Ticket> findByFlightAndSeatForUpdate(
             @Param("flightId") Long flightId,
             @Param("seatId") Long seatId);
+
+    @Query("select t.flight.flightId, count(distinct t.passenger.passengerId), count(distinct t.ticketId) from Ticket t where t.flight.departureDatetime >= :from and t.flight.departureDatetime < :to and t.seat is not null and (t.ticketStatus is null or upper(t.ticketStatus) <> 'CANCELLED') group by t.flight.flightId")
+    List<Object[]> analyticsOccupancy(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("select count(t) from Ticket t where t.issueDate >= :from and t.issueDate < :to")
+    long analyticsTicketCount(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    List<Ticket> findByFlight_DepartureDatetimeGreaterThanEqualAndFlight_DepartureDatetimeLessThanOrderByFlight_FlightNumberAsc(
+            LocalDateTime from, LocalDateTime to);
 }

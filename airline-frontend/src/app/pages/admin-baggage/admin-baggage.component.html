@@ -1,0 +1,47 @@
+<main class="admin-baggage-page">
+  <div class="admin-baggage-shell">
+    <a class="back-link" routerLink="/admin">← Admin workspace</a>
+    <header class="page-heading"><span class="section-kicker">AEROVISTA OPERATIONS</span><h1>Baggage management</h1>
+      <p>Search registered bags, follow their status history, and advance baggage through the demo handling workflow.</p></header>
+
+    <p class="message error" *ngIf="error" role="alert">{{error}}</p>
+    <p class="message success" *ngIf="notice" role="status">{{notice}}</p>
+
+    <section class="summary-grid" aria-label="Baggage totals">
+      <article><span>Total baggage</span><strong>{{summaryLoading?'…':summary?.totalBaggage ?? 0}}</strong></article>
+      <article><span>Lost</span><strong class="lost">{{summaryLoading?'…':summary?.lostBaggage ?? 0}}</strong></article>
+      <article><span>Delivered</span><strong>{{summaryLoading?'…':summary?.deliveredBaggage ?? 0}}</strong></article>
+      <article><span>Registered weight</span><strong>{{summaryLoading?'…':(summary?.registeredWeightKg ?? 0) | number:'1.2-2'}} kg</strong></article>
+      <article><span>Excess demo fees</span><strong>₹{{summaryLoading?'…':(summary?.excessFeeTotal ?? 0) | number:'1.2-2'}}</strong></article>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><span class="section-kicker">BAG SEARCH</span><h2>Registered baggage</h2></div>
+        <button type="button" class="secondary" [disabled]="loading" (click)="loadAll()">{{loading?'Loading…':'Refresh'}}</button></div>
+      <form class="filters" (ngSubmit)="search()">
+        <label>PNR<input name="pnr" [(ngModel)]="pnr" placeholder="Booking reference" /></label>
+        <label>Baggage tag<input name="tag" [(ngModel)]="baggageTag" placeholder="AVBG-…" /></label>
+        <label>Flight number<input name="flightNumber" [(ngModel)]="flightNumber" placeholder="AI 501" /></label>
+        <label>Status<select name="status" [(ngModel)]="statusFilter"><option value="">All statuses</option><option *ngFor="let item of statuses" [value]="item">{{item}}</option></select></label>
+        <button type="submit" [disabled]="loading">Search</button><button type="button" class="secondary" [disabled]="loading" (click)="clearFilters()">Clear</button>
+      </form>
+      <p class="empty" *ngIf="!loading && records.length===0">No baggage records match these filters.</p>
+      <div class="table-wrap" *ngIf="records.length"><table>
+        <thead><tr><th>Passenger / tag</th><th>Booking / flight</th><th>Type / weight</th><th>Fee</th><th>Status</th><th>Update</th><th>History</th></tr></thead>
+        <tbody><ng-container *ngFor="let bag of records"><tr>
+          <td><strong>{{bag.passengerName}}</strong><small>{{bag.baggageTag || 'Legacy bag'}} · {{bag.ticketNumber}}</small></td>
+          <td><strong>{{bag.pnr}}</strong><small>{{bag.flightNumber}} · {{bag.departureAirport}} → {{bag.arrivalAirport}}</small></td>
+          <td>{{bag.baggageType}}<small>{{bag.totalWeight | number:'1.2-2'}} kg · excess {{bag.excessWeight | number:'1.2-2'}} kg</small></td>
+          <td>₹{{bag.excessFeeAmount | number:'1.2-2'}}</td>
+          <td><span class="status" [class.lost]="bag.baggageStatus==='LOST'" [class.delivered]="bag.baggageStatus==='DELIVERED'">{{bag.baggageStatus}}</span></td>
+          <td><div class="status-edit" *ngIf="nextStatuses(bag.baggageStatus).length; else terminalStatus">
+            <select [name]="'status-'+bag.baggageId" [(ngModel)]="statusDrafts[bag.baggageId]"><option *ngFor="let item of nextStatuses(bag.baggageStatus)" [value]="item">{{item}}</option></select>
+            <input [name]="'note-'+bag.baggageId" [(ngModel)]="noteDrafts[bag.baggageId]" maxlength="240" placeholder="Optional note" />
+            <button type="button" [disabled]="savingId!==null" (click)="saveStatus(bag)">{{savingId===bag.baggageId?'Saving…':'Update'}}</button>
+          </div><ng-template #terminalStatus><small>Final status</small></ng-template></td>
+          <td><button type="button" class="history-button" (click)="toggleHistory(bag.baggageId)">{{expanded.has(bag.baggageId)?'Hide':'View'}} timeline</button></td>
+        </tr><tr class="history-row" *ngIf="expanded.has(bag.baggageId)"><td colspan="7"><ol class="history-list"><li *ngFor="let event of bag.history"><strong>{{event.status}}</strong><span>{{event.updatedAt | date:'d MMM y · HH:mm'}}</span><small>{{event.note || 'Status updated'}}</small></li></ol></td></tr></ng-container></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>

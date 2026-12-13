@@ -7,7 +7,6 @@ import { App } from './app';
 import { NavbarComponent } from './components/navbar/navbar.component';
 import { FooterComponent } from './components/footer/footer.component';
 import { HomeComponent } from './pages/home/home.component';
-import { AdminComponent } from './pages/admin/admin.component';
 import { ResourcePageComponent } from './pages/resource-page/resource-page.component';
 import { BookingComponent } from './pages/booking/booking.component';
 import { authInterceptor } from './services/auth.interceptor';
@@ -18,7 +17,6 @@ import { authInterceptor } from './services/auth.interceptor';
     NavbarComponent,
     FooterComponent,
     HomeComponent,
-    AdminComponent,
     ResourcePageComponent,
     BookingComponent,
   ],

@@ -1,7 +1,6 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { HomeComponent } from './pages/home/home.component';
-import { AdminComponent } from './pages/admin/admin.component';
 import { ResourcePageComponent } from './pages/resource-page/resource-page.component';
 import { BookingComponent } from './pages/booking/booking.component';
 import { authGuard, roleGuard } from './guards/auth.guards';
@@ -42,6 +41,18 @@ const routes: Routes = [
     data: { role: 'CUSTOMER' },
   },
   {
+    path: 'baggage',
+    loadChildren: () => import('./pages/baggage/baggage.module').then((module) => module.BaggageModule),
+    canActivate: [authGuard, roleGuard],
+    data: { role: 'CUSTOMER' },
+  },
+  {
+    path: 'admin/baggage-management',
+    loadChildren: () => import('./pages/admin-baggage/admin-baggage.module').then((module) => module.AdminBaggageModule),
+    canActivate: [authGuard, roleGuard],
+    data: { role: 'ADMIN' },
+  },
+  {
     path: 'admin/check-ins',
     loadChildren: () => import('./pages/admin-check-in/admin-check-in.module').then((module) => module.AdminCheckInModule),
     canActivate: [authGuard, roleGuard],
@@ -49,7 +60,8 @@ const routes: Routes = [
   },
   {
     path: 'admin',
-    component: AdminComponent,
+    pathMatch: 'full',
+    loadChildren: () => import('./pages/admin/admin.module').then((module) => module.AdminModule),
     canActivate: [authGuard, roleGuard],
     data: { role: 'ADMIN' },
   },

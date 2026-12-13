@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,7 @@ import com.airline.entity.Airport;
 import com.airline.entity.Baggage;
 import com.airline.entity.BaggageItem;
 import com.airline.entity.BaggageItemId;
+import com.airline.entity.BaggageStatusHistory;
 import com.airline.entity.Booking;
 import com.airline.entity.BookingPassenger;
 import com.airline.entity.BookingPassengerId;
@@ -42,6 +44,7 @@ import com.airline.repository.AircraftRepository;
 import com.airline.repository.AirportRepository;
 import com.airline.repository.BaggageItemRepository;
 import com.airline.repository.BaggageRepository;
+import com.airline.repository.BaggageStatusHistoryRepository;
 import com.airline.repository.BookingPassengerRepository;
 import com.airline.repository.BookingRepository;
 import com.airline.repository.CancellationRefundRepository;
@@ -135,6 +138,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final TicketRepository ticketRepository;
     private final PaymentRepository paymentRepository;
     private final BaggageRepository baggageRepository;
+    private final BaggageStatusHistoryRepository baggageStatusHistoryRepository;
     private final CheckInRepository checkInRepository;
     private final CancellationRefundRepository cancellationRepository;
     private final BaggageItemRepository baggageItemRepository;
@@ -152,6 +156,7 @@ public class DemoDataSeeder implements ApplicationRunner {
             TicketRepository ticketRepository,
             PaymentRepository paymentRepository,
             BaggageRepository baggageRepository,
+            BaggageStatusHistoryRepository baggageStatusHistoryRepository,
             CheckInRepository checkInRepository,
             CancellationRefundRepository cancellationRepository,
             BaggageItemRepository baggageItemRepository,
@@ -167,6 +172,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.ticketRepository = ticketRepository;
         this.paymentRepository = paymentRepository;
         this.baggageRepository = baggageRepository;
+        this.baggageStatusHistoryRepository = baggageStatusHistoryRepository;
         this.checkInRepository = checkInRepository;
         this.cancellationRepository = cancellationRepository;
         this.baggageItemRepository = baggageItemRepository;
@@ -187,8 +193,9 @@ public class DemoDataSeeder implements ApplicationRunner {
         List<BookingPassenger> links = seedBookingPassengers(bookings, passengers);
         List<Ticket> tickets = seedTickets(links, bookings, flights, seatsByAircraft, seededAt);
         seedPayments(bookings, seededAt);
-        List<Baggage> baggage = seedBaggage(tickets);
+        List<Baggage> baggage = seedBaggage(tickets, seededAt);
         seedBaggageItems(baggage);
+        seedBaggageStatusHistory(baggage, seededAt);
         seedCheckIns(tickets, flights);
         seedCancellations(bookings, seededAt);
         seedNotifications(bookings, passengers, seededAt);
@@ -498,7 +505,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
     }
 
-    private List<Baggage> seedBaggage(List<Ticket> tickets) {
+    private List<Baggage> seedBaggage(List<Ticket> tickets, LocalDateTime seededAt) {
         List<Baggage> existing = baggageRepository.findAll();
         List<Baggage> result = new ArrayList<>();
         for (int i = 0; i < tickets.size(); i++) {
@@ -515,12 +522,52 @@ public class DemoDataSeeder implements ApplicationRunner {
                 baggage.baggageType = type;
                 baggage.totalWeight = weight;
                 baggage.baggageStatus = status;
+                baggage.baggageTag = demoBaggageTag();
+                baggage.excessFeeAmount = BigDecimal.ZERO.setScale(2);
+                baggage.registeredAt = LocalDateTime.now();
                 baggage = baggageRepository.save(baggage);
                 existing.add(baggage);
+            } else if (baggage.baggageTag == null || baggage.excessFeeAmount == null || baggage.registeredAt == null) {
+                if (baggage.baggageTag == null) baggage.baggageTag = demoBaggageTag();
+                if (baggage.excessFeeAmount == null) baggage.excessFeeAmount = BigDecimal.ZERO.setScale(2);
+                if (baggage.registeredAt == null) baggage.registeredAt = seededAt;
+                baggage = baggageRepository.save(baggage);
             }
             result.add(baggage);
         }
         return result;
+    }
+
+    private void seedBaggageStatusHistory(List<Baggage> baggageRecords, LocalDateTime seededAt) {
+        for (Baggage baggage : baggageRecords) {
+            if (baggageStatusHistoryRepository.existsByBaggage_BaggageId(baggage.baggageId)) continue;
+            BaggageStatusHistory history = new BaggageStatusHistory();
+            history.baggage = baggage;
+            history.status = demoBaggageStatus(baggage.baggageStatus);
+            history.updatedAt = baggage.registeredAt == null ? seededAt : baggage.registeredAt;
+            history.note = "Initial demonstration baggage status";
+            baggageStatusHistoryRepository.save(history);
+        }
+    }
+
+    private String demoBaggageStatus(String status) {
+        if (status == null) return "REGISTERED";
+        return switch (status.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_')) {
+            case "TAGGED", "REGISTERED" -> "REGISTERED";
+            case "ACCEPTED", "CHECKED_IN" -> "CHECKED_IN";
+            case "HELD" -> "SECURITY_CLEARED";
+            case "SECURITY_CLEARED" -> "SECURITY_CLEARED";
+            case "LOADED" -> "LOADED";
+            case "IN_TRANSIT" -> "IN_TRANSIT";
+            case "ARRIVED" -> "ARRIVED";
+            case "DELIVERED" -> "DELIVERED";
+            case "LOST" -> "LOST";
+            default -> "CHECKED_IN";
+        };
+    }
+
+    private String demoBaggageTag() {
+        return "AVBG-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase(java.util.Locale.ROOT);
     }
 
     private void seedBaggageItems(List<Baggage> baggageRecords) {

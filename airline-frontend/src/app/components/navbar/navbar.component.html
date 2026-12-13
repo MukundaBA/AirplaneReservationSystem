@@ -35,11 +35,17 @@
       <a *ngIf="auth.user()?.role === 'CUSTOMER'" routerLink="/check-in" routerLinkActive="active"
         >Check-in</a
       >
+      <a *ngIf="auth.user()?.role === 'CUSTOMER'" routerLink="/baggage" routerLinkActive="active"
+        >Baggage</a
+      >
       <a *ngIf="auth.user()?.role === 'ADMIN'" routerLink="/admin" routerLinkActive="active"
         >Admin</a
       >
       <a *ngIf="auth.user()?.role === 'ADMIN'" routerLink="/admin/check-ins" routerLinkActive="active"
         >Check-in operations</a
+      >
+      <a *ngIf="auth.user()?.role === 'ADMIN'" routerLink="/admin/baggage-management" routerLinkActive="active"
+        >Baggage operations</a
       >
     </nav>
 

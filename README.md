@@ -1,59 +1,103 @@
-# AirlineFrontend
+# AeroVista Airline Reservation Management System
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.1.
+A full stack airline reservation demonstration application. The Angular client uses the existing NgModule architecture and calls a Spring Boot REST API backed by MySQL.
 
-## Development server
+## Requirements
 
-To start a local development server, run:
+- Java 21 or later (the Maven project targets Java 21)
+- Node.js supported by Angular 22 and npm
+- MySQL 8 or compatible MariaDB
 
-```bash
-ng serve
+## Local setup
+
+### 1. Create and configure the database
+
+Create the application database if it does not exist:
+
+```sql
+CREATE DATABASE IF NOT EXISTS airline_db;
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+The backend defaults to `jdbc:mysql://localhost:3306/airline_db`, user `root`, and an empty password. If that does not match your local MySQL account, update `spring.datasource.url`, `spring.datasource.username`, and `spring.datasource.password` in `airline-backend/src/main/resources/application.properties` before starting the backend. Hibernate uses `ddl-auto=update` to apply entity schema updates; do not use this setting as a production migration process.
 
-## Code scaffolding
+The legacy `sql-demo/Airline_Management.sql` file targets a different database (`airline_demo_db`) and contains `DROP TABLE` statements. It is not needed to start the application and must not be run against a database whose records should be preserved. Use the repository-backed demo seeder below for repeatable sample records.
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+### 2. Start the backend with demonstration data
 
-```bash
-ng generate component component-name
+In a terminal, set a private JWT signing key and demo administrator credentials, then run Spring Boot:
+
+```sh
+cd airline-backend
+export JWT_SECRET_BASE64="$(openssl rand -base64 48)"
+export DEMO_ADMIN_EMAIL="admin@example.test"
+export DEMO_ADMIN_PASSWORD="choose-a-local-demo-password"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+The backend serves `http://localhost:8081/api`. The `demo` profile enables an idempotent JPA seeder that adds missing Indian airport, aircraft, seat, flight, passenger, booking, ticket, payment, check-in, baggage, refund, and notification records. It does not clear existing rows. The demo administrator is created only when both admin environment variables are set; an existing account is not overwritten. Disable demo seeding by starting without the `demo` profile:
 
-```bash
-ng generate --help
+```sh
+cd airline-backend
+./mvnw spring-boot:run
 ```
 
-## Building
+See [backend demo data notes](airline-backend/DEMO_DATA.md), [authentication setup](airline-backend/AUTHENTICATION.md), and [simulated payments](airline-backend/PAYMENTS_DEMO.md) for details.
 
-To build the project run:
+### 3. Start the Angular application
 
-```bash
-ng build
+In another terminal:
+
+```sh
+cd airline-frontend
+npm ci
+npm start
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+Open `http://localhost:4200`. The development API URL is configured in `src/environments/environment.ts`. The backend allows browser CORS requests from this development origin.
 
-## Running unit tests
+## Main workflows
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+### Customer
 
-```bash
-ng test
+1. Register or sign in at `/register` or `/login`.
+2. Search public flights and choose seats at `/` and `/book`.
+3. Complete a simulated payment and view bookings/payment history at `/payment` and `/my-bookings`.
+4. Check in and retrieve boarding passes at `/check-in` when a flight is within the configured check-in window (default: 48 hours to 1 hour before departure).
+5. Register and track baggage at `/baggage`.
+
+Bookings, payments, check-in, boarding passes, and customer baggage operations use authenticated customer ownership checks. The demo payment flow accepts simulated success/failure only; it is not connected to a payment provider and must not be given real card or banking credentials.
+
+### Administrator
+
+Sign in with the configured demo administrator to access `/admin`. The workspace includes analytics, date filtering, CSV reports, resource management, check-in manifests, and baggage operations at `/admin/check-ins` and `/admin/baggage-management`. Administrative REST endpoints require the `ADMIN` role.
+
+## Architecture
+
+- **Frontend:** Angular 22, TypeScript, RxJS, HTML/CSS, NgModules and lazy-loaded feature modules. Authentication is held in browser local storage and attached to API calls by an HTTP interceptor. Route guards are a user-experience boundary; backend Spring Security remains authoritative.
+- **Backend:** Java 21, Spring Boot 4.2, Spring MVC, validation, Spring Data JPA/Hibernate, Spring Security and signed JWT bearer tokens.
+- **Database:** MySQL/MariaDB. Entities and repositories define persistence and relationships. The demo seeder uses those repositories rather than handwritten insert SQL.
+- **Authorization:** public flight/network reads and registration/login; customer-owned booking, payment, check-in and baggage operations; admin-only management, analytics and reports. CORS is restricted to `http://localhost:4200` for local development.
+
+## Checks
+
+Run the backend checks from `airline-backend`:
+
+```sh
+./mvnw clean package
 ```
 
-## Running end-to-end tests
+Run frontend unit/component tests and production build from `airline-frontend`:
 
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
+```sh
+npm test -- --watch=false
+npm run build
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+Backend workflow integration tests use an isolated in-memory H2 database and do not modify MySQL. Frontend tests use Vitest. The repository does not currently configure a browser-based end-to-end runner, so a passing build or unit test suite does not itself prove a real browser-to-MySQL session.
 
-## Additional Resources
+## Local demonstration limitations
 
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+- Payments and refund processing are simulations. There is no live payment gateway.
+- Check-in uses a configured demonstration gate; it is not connected to airport systems.
+- JWTs are stored in `localStorage` by the client. For a production deployment, use a hardened token/session design, production secrets, HTTPS, and database migrations.
+- The checked-in database defaults are for a local developer setup. Change credentials and configuration for your environment; do not commit secrets.

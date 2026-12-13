@@ -38,6 +38,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/check-in/**", "/api/boarding-passes/**").authenticated()
+                        .requestMatchers("/api/baggage/mine", "/api/baggage/booking/**", "/api/baggage/register",
+                                "/api/baggage/quote", "/api/baggage/*/tracking").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/flights/**", "/api/airports/**", "/api/terminals/**", "/api/aircraft/**", "/api/seats/**").permitAll()
                         .requestMatchers("/api/bookings/**", "/api/payments/**").authenticated()

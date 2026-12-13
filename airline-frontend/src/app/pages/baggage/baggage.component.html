@@ -1,0 +1,80 @@
+<main class="baggage-page">
+  <div class="baggage-shell">
+    <a class="back-link" routerLink="/my-bookings">← My bookings</a>
+    <header class="baggage-hero">
+      <span class="section-kicker">TRAVEL LIGHT, TRACK CLEARLY</span>
+      <h1>Baggage<br /><em>management.</em></h1>
+      <p>Register a bag for a passenger, review the demonstration allowance, and follow its tracking history.</p>
+      <small>Demo rules: 7 kg cabin and 15 kg checked allowance per passenger. These are project values, not universal airline policies.</small>
+    </header>
+
+    <p class="message error" *ngIf="error" role="alert">{{error}}</p>
+    <p class="message success" *ngIf="notice" role="status">{{notice}}</p>
+
+    <section class="booking-list" aria-label="My bookings">
+      <div class="section-heading"><div><span class="section-kicker">MY JOURNEYS</span><h2>My bookings</h2></div>
+        <button type="button" class="secondary" [disabled]="loading" (click)="loadBookings()">{{loading?'Loading…':'Refresh'}}</button></div>
+      <p *ngIf="loading" role="status">Loading your bookings…</p>
+      <p *ngIf="!loading && bookings.length===0">No bookings are linked to this account yet.</p>
+      <article class="booking-row" *ngFor="let item of bookings" [class.selected]="selectedBookingId===item.bookingId">
+        <div><small>PNR</small><strong>{{item.pnrCode}}</strong></div>
+        <div><small>Flight</small><strong>{{item.flight?.flightNumber || '—'}}</strong></div>
+        <div><small>Status</small><strong>{{item.bookingStatus}}</strong></div>
+        <button type="button" (click)="selectBooking(item)">{{selectedBookingId===item.bookingId?'Selected':'Manage baggage'}}</button>
+      </article>
+    </section>
+
+    <section class="booking-detail" *ngIf="selected as booking">
+      <div class="section-heading"><div><span class="section-kicker">{{booking.pnr}} · {{booking.flightNumber || 'Flight details'}}</span><h2>Passenger baggage</h2></div>
+        <span class="booking-state" [class.ready]="booking.bookingStatus.toLowerCase()==='confirmed'">{{booking.bookingStatus}}</span></div>
+      <p *ngIf="bookingLoading" role="status">Loading baggage records…</p>
+      <div class="passenger-card" *ngFor="let person of booking.passengers">
+        <div class="passenger-heading"><div><strong>{{person.passengerName}}</strong><small>{{person.ticketNumber}} · Seat {{person.seatNumber || '—'}}</small></div>
+          <span>{{person.ticketStatus || 'Ticket'}}</span></div>
+        <p class="no-bags" *ngIf="!person.baggage.length">No baggage registered for this passenger.</p>
+        <article class="baggage-card" *ngFor="let bag of person.baggage" [class.print-target]="selectedPrintTagId===bag.baggageId">
+          <div class="bag-top"><div><span class="section-kicker">{{bag.baggageTag || 'BAG TAG'}}</span><strong>{{bag.baggageType}} · {{bag.totalWeight}} kg</strong></div>
+            <span class="bag-status">{{bag.baggageStatus}}</span><button type="button" class="print-button no-print" (click)="printTag(bag)">Print baggage tag</button></div>
+          <div class="bag-route"><span>{{bag.flightNumber}} · {{bag.departureAirport || '—'}} → {{bag.arrivalAirport || '—'}}</span><span>PNR {{bag.pnr}}</span></div>
+          <section class="timeline"><h3>Tracking timeline</h3><ol><li *ngFor="let event of bag.history" [class.current]="event.status===bag.baggageStatus">
+            <span class="timeline-dot"></span><div><strong>{{event.status}}</strong><small>{{event.updatedAt | date:'d MMM y · HH:mm'}} <ng-container *ngIf="event.note">· {{event.note}}</ng-container></small></div></li></ol></section>
+          <div class="print-only-tag"><span>AEROVISTA · DEMONSTRATION BAGGAGE TAG</span><h2>{{bag.baggageTag}}</h2>
+            <strong>{{bag.passengerName}}</strong><p>PNR {{bag.pnr}} · {{bag.ticketNumber}}</p><p>{{bag.flightNumber}} · {{bag.departureAirport}} → {{bag.arrivalAirport}}</p>
+            <p>{{bag.baggageType}} · {{bag.totalWeight}} kg · {{bag.baggageStatus}}</p><small>Demonstration baggage tag</small></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="register-card" *ngIf="selected as booking">
+      <div class="section-heading"><div><span class="section-kicker">NEW BAGGAGE</span><h2>Register baggage</h2></div></div>
+      <form (ngSubmit)="register()">
+        <label>Passenger<select name="ticketId" [(ngModel)]="selectedTicketId" (ngModelChange)="refreshQuote()" [disabled]="saving || bookingLoading">
+          <option *ngFor="let person of booking.passengers" [ngValue]="person.ticketId" [disabled]="person.ticketStatus?.toLowerCase()==='cancelled'">{{person.passengerName}} · {{person.ticketNumber}}</option>
+        </select></label>
+        <label>Category<select name="category" [(ngModel)]="category" (ngModelChange)="refreshQuote()" [disabled]="saving">
+          <option value="Cabin">Cabin</option><option value="Checked">Checked</option>
+        </select></label>
+        <label>Weight (kg)<input name="weight" type="number" min="0.01" [max]="maxWeight(category)" step="0.01" [(ngModel)]="weight" (ngModelChange)="refreshQuote()" [disabled]="saving" required /></label>
+        <button type="submit" [disabled]="!canRegister">{{saving?'Registering…':'Register baggage'}}</button>
+      </form>
+      <div class="allowance-note"><strong>{{category}} allowance: {{allowance(category)}} kg</strong><span>Maximum single bag: {{maxWeight(category)}} kg</span>
+        <small>Allowance and any excess fee are calculated by the backend. Excess fee is demonstration-only and is not charged.</small></div>
+      <p class="quote-loading" *ngIf="quoteLoading" role="status">Calculating allowance and excess fee…</p>
+      <p class="message error" *ngIf="quoteError" role="alert">{{quoteError}}</p>
+      <div class="quote-breakdown" *ngIf="quote as amount">
+        <h3>Fee breakdown</h3><div><span>Allowed weight</span><strong>{{amount.allowedWeight | number:'1.2-2'}} kg</strong></div>
+        <div><span>Already registered</span><strong>{{amount.registeredWeight | number:'1.2-2'}} kg</strong></div>
+        <div><span>Registered after this bag</span><strong>{{amount.registeredAfter | number:'1.2-2'}} kg</strong></div>
+        <div><span>Excess weight after this bag</span><strong>{{amount.excessWeightAfter | number:'1.2-2'}} kg</strong></div>
+        <div><span>Demo fee per kg</span><strong>₹{{amount.feePerKg | number:'1.2-2'}}</strong></div>
+        <div class="quote-total"><span>Excess fee for this registration</span><strong>₹{{amount.excessFeeAmount | number:'1.2-2'}}</strong></div>
+      </div>
+    </section>
+
+    <section class="confirmation-card" *ngIf="registered as bag" role="status">
+      <span class="section-kicker">REGISTRATION CONFIRMED</span><h2>{{bag.baggageTag}}</h2>
+      <p>{{bag.passengerName}} · {{bag.baggageType}} · {{bag.totalWeight}} kg</p><p>Current status: {{bag.baggageStatus}}</p>
+      <button type="button" class="print-button" (click)="printTag(bag)">Print baggage tag</button>
+    </section>
+  </div>
+</main>

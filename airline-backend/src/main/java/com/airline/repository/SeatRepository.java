@@ -19,4 +19,7 @@ public interface SeatRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Seat s where s.seatId = :seatId")
     Optional<Seat> findByIdForUpdate(@Param("seatId") Long seatId);
+
+    @Query("select s.aircraft.aircraftId, count(s) from Seat s group by s.aircraft.aircraftId")
+    List<Object[]> analyticsSeatsByAircraft();
 }

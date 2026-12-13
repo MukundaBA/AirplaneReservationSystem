@@ -12,34 +12,145 @@
           airline API.
         </p>
         <a class="checkin-ops-link" routerLink="/admin/check-ins">Open check-in operations <span aria-hidden="true">→</span></a>
+        <a class="checkin-ops-link" routerLink="/admin/baggage-management">Open baggage operations <span aria-hidden="true">→</span></a>
       </div>
       <div class="admin-orbit" aria-hidden="true"><span>✈</span></div>
     </section>
-    <div class="overview-status" *ngIf="countError" role="status">
-      <span>Overview totals could not load.</span
-      ><button type="button" (click)="loadOverview()">Retry</button>
+    <section class="analytics-toolbar" aria-label="Analytics date filters">
+      <div><span class="section-kicker">LIVE DATABASE ANALYTICS</span><h2>System overview</h2></div>
+      <div class="filter-controls">
+        <label>Reporting period
+          <select name="period" [(ngModel)]="selectedPeriod" (change)="loadOverview()">
+            <option value="today">Today</option>
+            <option value="last7days">Last 7 days</option>
+            <option value="last30days">Last 30 days</option>
+            <option value="last12months">Last 12 months</option>
+            <option value="custom">Custom range</option>
+          </select>
+        </label>
+        <ng-container *ngIf="selectedPeriod === 'custom'">
+          <label>From <input type="date" name="customFrom" [(ngModel)]="customFrom"></label>
+          <label>To <input type="date" name="customTo" [(ngModel)]="customTo"></label>
+          <button class="apply-filter" type="button" (click)="loadOverview()">Apply</button>
+        </ng-container>
+      </div>
+    </section>
+    <div class="overview-status" *ngIf="loading" role="status">Loading analytics for the selected period…</div>
+    <div class="overview-status is-error" *ngIf="loadError" role="alert">
+      <span>{{ loadError }}</span><button type="button" (click)="loadOverview()">Retry</button>
     </div>
-    <section class="overview-grid" aria-label="Database overview">
-      <article><span>Total payments</span><strong>{{ payments.length }}</strong><small>Payment attempts</small></article>
-      <article><span>Successful</span><strong>{{ successfulPayments }}</strong><small>Completed demo charges</small></article>
-      <article><span>Failed / pending</span><strong>{{ failedPayments }} / {{ pendingPayments }}</strong><small>Demo attempts</small></article>
-      <article><span>Total refunded</span><strong>₹{{ refundedTotal | number:'1.0-2' }}</strong><small>Recorded refund amounts</small></article>
-      <article>
-        <span>Scheduled flights</span><strong>{{ loading ? '…' : count('flights') }}</strong
-        ><small>From flight records</small>
+    <ng-container *ngIf="overview as stats">
+      <section class="overview-grid" aria-label="Database overview">
+        <article><span>Total flights</span><strong>{{ stats.totalFlights | number }}</strong><small>Departures in selected period</small></article>
+        <article><span>Registered passengers</span><strong>{{ stats.totalPassengers | number }}</strong><small>Passenger records</small></article>
+        <article><span>Total bookings</span><strong>{{ stats.totalBookings | number }}</strong><small>Created in selected period</small></article>
+        <article><span>Confirmed bookings</span><strong>{{ stats.confirmedBookings | number }}</strong><small>By booking status</small></article>
+        <article><span>Cancelled bookings</span><strong>{{ stats.cancelledBookings | number }}</strong><small>By booking status</small></article>
+        <article><span>Tickets</span><strong>{{ stats.totalTickets | number }}</strong><small>Issued in selected period</small></article>
+        <article><span>Successful payments</span><strong>{{ stats.successfulPayments | number }}</strong><small>Includes refunded charges</small></article>
+        <article><span>Failed / pending</span><strong>{{ stats.failedPayments | number }} / {{ stats.pendingPayments | number }}</strong><small>Payment attempts</small></article>
+        <article><span>Gross payments</span><strong>{{ stats.grossRevenue | currency:'INR':'symbol':'1.0-2' }}</strong><small>Successful charges</small></article>
+        <article><span>Refunded</span><strong>{{ stats.totalRefunds | currency:'INR':'symbol':'1.0-2' }}</strong><small>Completed refunds</small></article>
+        <article><span>Net revenue</span><strong>{{ stats.netRevenue | currency:'INR':'symbol':'1.0-2' }}</strong><small>Gross less refunds</small></article>
+        <article><span>Baggage registrations</span><strong>{{ stats.totalBaggageRegistrations | number }}</strong><small>Registered in selected period</small></article>
+        <article><span>Checked-in passengers</span><strong>{{ stats.totalCheckedInPassengers | number }}</strong><small>Check-in records in period</small></article>
+      </section>
+    </ng-container>
+
+    <section class="analytics-grid" *ngIf="snapshot as data">
+      <article class="analytics-panel trend-panel">
+        <div class="panel-heading"><div><span class="section-kicker">BOOKING ACTIVITY</span><h3>{{ useMonthlyTrend ? 'Monthly bookings' : 'Daily bookings' }}</h3></div><span class="panel-total">{{ data.overview.totalBookings | number }}</span></div>
+        <div class="trend-chart" *ngIf="bookingTrend.length; else emptyBookings">
+          <div class="trend-column" *ngFor="let point of bookingTrend; trackBy: trackLabel" [title]="point.label + ': ' + point.count">
+            <span class="trend-value">{{ point.count }}</span><div class="trend-track"><i [style.height.%]="barPercent(point.count, bookingTrend)"></i></div><small>{{ chartLabel(point.label) }}</small>
+          </div>
+        </div>
+        <ng-template #emptyBookings><p class="empty-chart">No bookings in this date range.</p></ng-template>
       </article>
-      <article>
-        <span>Passengers</span><strong>{{ loading ? '…' : count('passengers') }}</strong
-        ><small>Registered travelers</small>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">RESERVATIONS</span><h3>Booking status</h3></div></div>
+        <div class="bar-list" *ngIf="data.bookings.statuses.length; else noBookingStatuses">
+          <div class="bar-row" *ngFor="let point of data.bookings.statuses; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i [style.width.%]="barPercent(point.count, data.bookings.statuses)"></i></div><strong>{{ point.count }}</strong></div>
+        </div><ng-template #noBookingStatuses><p class="empty-chart">No booking status records.</p></ng-template>
       </article>
-      <article>
-        <span>Bookings</span><strong>{{ loading ? '…' : count('bookings') }}</strong
-        ><small>Reservation records</small>
+
+      <article class="analytics-panel revenue-panel">
+        <div class="panel-heading"><div><span class="section-kicker">PAYMENTS MINUS REFUNDS</span><h3>Revenue trend</h3></div><span class="panel-total">{{ data.revenue.netRevenue | currency:'INR':'symbol':'1.0-0' }}</span></div>
+        <div class="revenue-list" *ngIf="data.revenue.monthly.length; else emptyRevenue">
+          <div class="revenue-month" *ngFor="let month of data.revenue.monthly">
+            <strong>{{ month.month }}</strong>
+            <div><small>Gross</small><i class="gross" [style.width.%]="moneyBarPercent(month.gross)"></i><span>{{ month.gross | currency:'INR':'symbol':'1.0-0' }}</span></div>
+            <div><small>Refunds</small><i class="refund" [style.width.%]="moneyBarPercent(month.refunds)"></i><span>{{ month.refunds | currency:'INR':'symbol':'1.0-0' }}</span></div>
+            <div><small>Net</small><i class="net" [style.width.%]="moneyBarPercent(month.net)"></i><span>{{ month.net | currency:'INR':'symbol':'1.0-0' }}</span></div>
+          </div>
+        </div><ng-template #emptyRevenue><p class="empty-chart">No successful payments or completed refunds in this date range.</p></ng-template>
       </article>
-      <article>
-        <span>Tickets</span><strong>{{ loading ? '…' : count('tickets') }}</strong
-        ><small>Issued ticket records</small>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">PAYMENT ATTEMPTS</span><h3>Payment methods</h3></div></div>
+        <div class="bar-list" *ngIf="data.revenue.paymentMethods.length; else noPaymentMethods">
+          <div class="bar-row" *ngFor="let point of data.revenue.paymentMethods; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i class="teal" [style.width.%]="barPercent(point.count, data.revenue.paymentMethods)"></i></div><strong>{{ point.count }}</strong></div>
+        </div><ng-template #noPaymentMethods><p class="empty-chart">No payment attempts in this date range.</p></ng-template>
+        <div class="status-chips"><span *ngFor="let point of data.revenue.paymentStatuses; trackBy: trackLabel">{{ point.label }} <b>{{ point.count }}</b></span></div>
       </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">FLIGHT NETWORK</span><h3>Popular routes</h3></div></div>
+        <div class="route-list" *ngIf="data.flights.popularRoutes.length; else emptyRoutes"><div *ngFor="let route of data.flights.popularRoutes"><strong>{{ route.route }}</strong><span>{{ route.bookings }} bookings</span><small>{{ route.passengers }} passengers</small></div></div>
+        <ng-template #emptyRoutes><p class="empty-chart">No booked routes in this date range.</p></ng-template>
+        <h4 class="mini-section">Flight status</h4>
+        <div class="bar-list" *ngIf="data.flights.statuses.length; else emptyFlightStatuses"><div class="bar-row" *ngFor="let point of data.flights.statuses; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i class="teal" [style.width.%]="barPercent(point.count, data.flights.statuses)"></i></div><strong>{{ point.count }}</strong></div></div>
+        <ng-template #emptyFlightStatuses><p class="empty-chart">No flight records in this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">PASSENGER DISTRIBUTION</span><h3>Passengers by flight</h3></div></div>
+        <div class="bar-list" *ngIf="passengerDistribution.length; else emptyDistribution"><div class="bar-row" *ngFor="let point of passengerDistribution; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i [style.width.%]="barPercent(point.count, passengerDistribution)"></i></div><strong>{{ point.count }}</strong></div></div>
+        <ng-template #emptyDistribution><p class="empty-chart">No passengers assigned to flights in this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">SEAT ASSIGNMENTS</span><h3>Flight occupancy</h3></div></div>
+        <div class="table-wrap" *ngIf="data.flights.occupancy.length; else emptyOccupancy"><table><thead><tr><th>Flight</th><th>Route</th><th>Passengers</th><th>Seats used</th><th>Load</th></tr></thead><tbody><tr *ngFor="let flight of data.flights.occupancy"><td>{{ flight.flightNumber }}</td><td>{{ flight.route }}</td><td>{{ flight.passengers }}</td><td>{{ flight.occupiedSeats }} / {{ flight.occupiedSeats + flight.availableSeats }}</td><td>{{ occupancyLabel(flight.occupancyPercent) }}</td></tr></tbody></table></div>
+        <ng-template #emptyOccupancy><p class="empty-chart">No flights in this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">FLEET ACTIVITY</span><h3>Aircraft utilization</h3></div></div>
+        <div class="route-list" *ngIf="data.flights.aircraftUtilization.length; else emptyAircraft"><div *ngFor="let aircraft of data.flights.aircraftUtilization"><strong>{{ aircraft.registration }}</strong><span>{{ aircraft.model }}</span><small>{{ aircraft.flightCount }} flights · {{ aircraft.physicalSeats }} configured seats</small></div></div>
+        <ng-template #emptyAircraft><p class="empty-chart">No aircraft scheduled in this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">UPCOMING</span><h3>Next departures in range</h3></div></div>
+        <div class="route-list" *ngIf="data.flights.upcomingFlights.length; else emptyUpcoming"><div *ngFor="let flight of data.flights.upcomingFlights"><strong>{{ flight.flightNumber }} · {{ flight.route }}</strong><span>{{ localDate(flight.departure) }}</span><small>{{ flight.status }}</small></div></div>
+        <ng-template #emptyUpcoming><p class="empty-chart">No upcoming departures inside this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">PASSENGERS</span><h3>Passenger trends by day</h3></div><span class="panel-total">{{ data.passengers.totalPassengers | number }} total</span></div>
+        <div class="bar-list" *ngIf="data.passengers.bookingTrends.length; else emptyPassengerTrend"><div class="bar-row" *ngFor="let point of data.passengers.bookingTrends; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i class="teal" [style.width.%]="barPercent(point.count, data.passengers.bookingTrends)"></i></div><strong>{{ point.count }}</strong></div></div>
+        <ng-template #emptyPassengerTrend><p class="empty-chart">No passenger bookings in this date range.</p></ng-template>
+      </article>
+
+      <article class="analytics-panel">
+        <div class="panel-heading"><div><span class="section-kicker">BAGGAGE</span><h3>Type and status</h3></div><span class="panel-total">{{ data.baggage.totalRegistrations }} bags</span></div>
+        <div class="split-lists"><div><h4>By type</h4><div class="bar-list" *ngIf="data.baggage.byType.length; else emptyBagType"><div class="bar-row" *ngFor="let point of data.baggage.byType; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i [style.width.%]="barPercent(point.count, data.baggage.byType)"></i></div><strong>{{ point.count }}</strong></div></div><ng-template #emptyBagType><p class="empty-chart">No type data.</p></ng-template></div><div><h4>By status</h4><div class="bar-list" *ngIf="data.baggage.byStatus.length; else emptyBagStatus"><div class="bar-row" *ngFor="let point of data.baggage.byStatus; trackBy: trackLabel"><span>{{ point.label }}</span><div class="bar-track"><i class="teal" [style.width.%]="barPercent(point.count, data.baggage.byStatus)"></i></div><strong>{{ point.count }}</strong></div></div><ng-template #emptyBagStatus><p class="empty-chart">No status data.</p></ng-template></div></div>
+        <div class="bag-foot"><span>Excess fees <b>{{ data.baggage.excessFees | currency:'INR':'symbol':'1.0-2' }}</b></span><span>Lost <b>{{ data.baggage.lostBags }}</b></span></div>
+      </article>
+    </section>
+
+    <section class="report-panel">
+      <div class="panel-heading"><div><span class="section-kicker">CSV EXPORTS</span><h3>Download reports</h3></div><p>Exports use the selected date range and current database records.</p></div>
+      <div class="report-actions">
+        <button type="button" (click)="downloadReport('bookings')" [disabled]="!!reportBusy">{{ reportBusy === 'bookings' ? 'Preparing…' : 'Booking summary' }} <span>↓</span></button>
+        <button type="button" (click)="downloadReport('payments')" [disabled]="!!reportBusy">{{ reportBusy === 'payments' ? 'Preparing…' : 'Payments and refunds' }} <span>↓</span></button>
+        <button type="button" (click)="downloadReport('flights/manifest')" [disabled]="!!reportBusy">{{ reportBusy === 'flights/manifest' ? 'Preparing…' : 'Flight passenger manifest' }} <span>↓</span></button>
+        <button type="button" (click)="downloadReport('baggage')" [disabled]="!!reportBusy">{{ reportBusy === 'baggage' ? 'Preparing…' : 'Baggage summary' }} <span>↓</span></button>
+        <button type="button" (click)="downloadReport('check-ins')" [disabled]="!!reportBusy">{{ reportBusy === 'check-ins' ? 'Preparing…' : 'Check-in summary' }} <span>↓</span></button>
+      </div>
+      <p class="report-error" *ngIf="reportError" role="alert">{{ reportError }}</p>
     </section>
     <section class="resource-group">
       <div class="group-heading">

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -31,6 +32,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.airline.dto.BookingDetailsResponse;
 import com.airline.dto.BookingRequest;
@@ -38,10 +41,15 @@ import com.airline.dto.TravelerRequest;
 import com.airline.entity.Aircraft;
 import com.airline.entity.Airport;
 import com.airline.entity.Booking;
+import com.airline.entity.BookingPassengerId;
 import com.airline.entity.Flight;
 import com.airline.entity.Seat;
 import com.airline.entity.Payment;
 import com.airline.dto.CheckInDtos.CheckInRequest;
+import com.airline.dto.BaggageDtos.BaggageRequest;
+import com.airline.entity.Baggage;
+import com.airline.entity.BaggageItem;
+import com.airline.entity.BaggageItemId;
 import com.airline.repository.AircraftRepository;
 import com.airline.repository.AirportRepository;
 import com.airline.repository.BookingPassengerRepository;
@@ -49,6 +57,9 @@ import com.airline.repository.BookingRepository;
 import com.airline.repository.CancellationRefundRepository;
 import com.airline.repository.CheckInRepository;
 import com.airline.repository.BoardingPassRepository;
+import com.airline.repository.BaggageRepository;
+import com.airline.repository.BaggageItemRepository;
+import com.airline.repository.BaggageStatusHistoryRepository;
 import com.airline.repository.FlightRepository;
 import com.airline.repository.PassengerRepository;
 import com.airline.repository.SeatRepository;
@@ -75,6 +86,7 @@ class BookingWorkflowIntegrationTest {
 
     @Autowired private BookingService bookingService;
     @Autowired private CheckInService checkInService;
+    @Autowired private BaggageService baggageService;
     @Autowired private PaymentService paymentService;
     @Autowired private BookingRepository bookingRepository;
     @Autowired private FlightRepository flightRepository;
@@ -86,6 +98,9 @@ class BookingWorkflowIntegrationTest {
     @Autowired private CancellationRefundRepository cancellationRepository;
     @Autowired private CheckInRepository checkInRepository;
     @Autowired private BoardingPassRepository boardingPassRepository;
+    @Autowired private BaggageRepository baggageRepository;
+    @Autowired private BaggageItemRepository baggageItemRepository;
+    @Autowired private BaggageStatusHistoryRepository baggageHistoryRepository;
     @Autowired private AircraftRepository aircraftRepository;
     @Autowired private AirportRepository airportRepository;
     @Autowired private MockMvc mockMvc;
@@ -93,6 +108,7 @@ class BookingWorkflowIntegrationTest {
     @Autowired private JwtService jwtService;
     @Autowired private AuthUserRepository authUsers;
     @Autowired private PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private Flight flight;
     private Seat firstSeat;
@@ -102,6 +118,9 @@ class BookingWorkflowIntegrationTest {
     void cleanAndCreateFlight() {
         jdbcTemplate.update("delete from boarding_pass");
         jdbcTemplate.update("delete from check_in");
+        baggageHistoryRepository.deleteAll();
+        baggageItemRepository.deleteAll();
+        baggageRepository.deleteAll();
         paymentRepository.deleteAll();
         jdbcTemplate.update("delete from cancellation_refund");
         ticketRepository.deleteAll();
@@ -323,6 +342,133 @@ class BookingWorkflowIntegrationTest {
     }
 
     @Test
+    void customerCanCompleteReservationPaymentCheckInBaggageAndRefundThroughApi() throws Exception {
+        String registration = """
+                {"fullName":"Asha Rao","email":"asha.e2e@example.in","phoneNumber":"+919876543210","password":"test-password-123","passwordConfirmation":"test-password-123"}
+                """;
+        String registrationBody = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON).content(registration))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String customer = "Bearer " + objectMapper.readTree(registrationBody).path("accessToken").asText();
+
+        mockMvc.perform(get("/api/airports"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].airportCode").isNotEmpty());
+        mockMvc.perform(get("/api/flights"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].flightId").value(flight.flightId));
+        mockMvc.perform(get("/api/flights/{flightId}/seats", flight.flightId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].available").value(true));
+
+        String checkInBookingBody = """
+                {"flightId":%d,"passengers":[{"seatId":%d,"firstName":"Asha","lastName":"Rao","dateOfBirth":"1994-05-20","gender":"Female","email":"asha.e2e@example.in","phoneNumber":"+919876543210","passengerType":"Adult"}]}
+                """.formatted(flight.flightId, firstSeat.seatId);
+        String checkInBookingResponse = mockMvc.perform(post("/api/bookings/confirm").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(checkInBookingBody))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode checkInBooking = objectMapper.readTree(checkInBookingResponse);
+        long checkInBookingId = checkInBooking.path("bookingId").asLong();
+        long checkInTicketId = checkInBooking.path("passengers").get(0).path("ticketId").asLong();
+        String pnr = checkInBooking.path("pnrCode").asText();
+
+        mockMvc.perform(post("/api/payments/initiate").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":" + checkInBookingId + ",\"paymentMethod\":\"UPI\",\"simulatedOutcome\":\"SUCCESS\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("SUCCESS"));
+        mockMvc.perform(get("/api/bookings/lookup").param("pnr", pnr).header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingId").value(checkInBookingId));
+        mockMvc.perform(get("/api/payments/pnr").param("value", pnr).header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].status").value("SUCCESS"));
+        mockMvc.perform(get("/api/bookings/mine").header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].pnrCode").value(pnr));
+        mockMvc.perform(get("/api/payments/mine").header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].bookingId").value(checkInBookingId));
+
+        mockMvc.perform(get("/api/check-in/booking/{bookingId}", checkInBookingId).header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.eligible").value(true));
+        mockMvc.perform(post("/api/check-in/{bookingId}", checkInBookingId).header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ticketIds\":[" + checkInTicketId + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].boardingPassNumber").isNotEmpty());
+        mockMvc.perform(get("/api/boarding-passes/mine").header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].pnr").value(pnr));
+
+        String baggageRequest = "{\"ticketId\":" + checkInTicketId + ",\"baggageType\":\"Checked\",\"weight\":\"20.00\"}";
+        mockMvc.perform(post("/api/baggage/quote").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(baggageRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.excessFeeAmount").value(2500.0));
+        String baggageResponse = mockMvc.perform(post("/api/baggage/register").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(baggageRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.baggageTag").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        long baggageId = objectMapper.readTree(baggageResponse).path("baggageId").asLong();
+        mockMvc.perform(get("/api/baggage/mine").header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].ticketId").value(checkInTicketId));
+        mockMvc.perform(get("/api/baggage/{baggageId}/tracking", baggageId).header("Authorization", customer))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].status").value("REGISTERED"));
+
+        String cancellationBookingBody = """
+                {"flightId":%d,"passengers":[{"seatId":%d,"firstName":"Vikram","lastName":"Shah","dateOfBirth":"1990-02-10","gender":"Male","email":"vikram.e2e@example.in","phoneNumber":"+919876543211","passengerType":"Adult"}]}
+                """.formatted(flight.flightId, secondSeat.seatId);
+        String cancellationBookingResponse = mockMvc.perform(post("/api/bookings/confirm").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(cancellationBookingBody))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        JsonNode cancellationBooking = objectMapper.readTree(cancellationBookingResponse);
+        long cancellationBookingId = cancellationBooking.path("bookingId").asLong();
+        long cancellationTicketId = cancellationBooking.path("passengers").get(0).path("ticketId").asLong();
+        mockMvc.perform(post("/api/payments/initiate").header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":" + cancellationBookingId + ",\"paymentMethod\":\"Credit Card\",\"simulatedOutcome\":\"SUCCESS\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/bookings/{bookingId}/cancel", cancellationBookingId).header("Authorization", customer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Demonstration cancellation\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingStatus").value("Cancelled"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].ticketStatus").value("Cancelled"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].seatNumber").value("1B"));
+        JsonNode paymentHistory = objectMapper.readTree(mockMvc.perform(get("/api/payments/mine").header("Authorization", customer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        boolean hasCompletedRefund = false;
+        for (JsonNode payment : paymentHistory) {
+            if (payment.path("bookingId").asLong() == cancellationBookingId) {
+                hasCompletedRefund = "REFUNDED".equals(payment.path("status").asText())
+                        && "Completed".equals(payment.path("refundStatus").asText())
+                        && new BigDecimal("3612.50").compareTo(payment.path("refundAmount").decimalValue()) == 0;
+            }
+        }
+        assertTrue(hasCompletedRefund);
+
+        JsonNode seats = objectMapper.readTree(mockMvc.perform(get("/api/flights/{flightId}/seats", flight.flightId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertTrue(findSeat(seats, firstSeat.seatId).path("available").asBoolean() == false);
+        assertTrue(findSeat(seats, secondSeat.seatId).path("available").asBoolean());
+        mockMvc.perform(get("/api/tickets").header("Authorization", adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[?(@.ticketId == " + cancellationTicketId + ")]").isNotEmpty());
+        mockMvc.perform(get("/api/admin/analytics/overview").header("Authorization", adminToken()))
+                .andExpect(status().isOk());
+    }
+
+    private JsonNode findSeat(JsonNode seats, long seatId) {
+        for (JsonNode seat : seats) if (seat.path("seatId").asLong() == seatId) return seat;
+        throw new AssertionError("Seat was not returned by the flight availability API: " + seatId);
+    }
+
+    @Test
     void customerCannotLookupAnotherOwnersBookingByPnr() throws Exception {
         AuthUser owner=new AuthUser(); owner.fullName="Owner"; owner.email="owner@example.in"; owner.phoneNumber="1234567890";
         owner.passwordHash=passwordEncoder.encode("password-123"); owner.role="CUSTOMER"; owner=authUsers.saveAndFlush(owner);
@@ -439,6 +585,107 @@ class BookingWorkflowIntegrationTest {
         assertEquals(1,passes.size());
         assertEquals(1,checkInRepository.count());
         assertEquals(1,boardingPassRepository.count());
+    }
+
+    @Test
+    void baggageQuoteUsesServerAllowanceAndFeeAndPersistsTagCompositeItemAndHistory() {
+        AuthUser owner=createUser("baggage-owner@example.in");
+        BookingDetailsResponse booking=bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat,"baggage-passenger@example.in","Baggage"))),owner.userId);
+        Long ticketId=booking.passengers().getFirst().ticketId();
+
+        var quote=baggageService.quote(new BaggageRequest(ticketId,"Checked",new BigDecimal("20.00")),owner.userId);
+        assertEquals(new BigDecimal("15.00"),quote.allowedWeight());
+        assertEquals(new BigDecimal("5.00"),quote.excessWeightAfter());
+        assertEquals(new BigDecimal("2500.00"),quote.excessFeeAmount());
+
+        var first=baggageService.register(new BaggageRequest(ticketId,"Checked",new BigDecimal("20.00")),owner.userId);
+        assertTrue(first.baggageTag().startsWith("AVBG-"));
+        assertEquals("REGISTERED",first.baggageStatus());
+        assertEquals(new BigDecimal("2500.00"),first.excessFeeAmount());
+        BaggageItemId compositeId=new BaggageItemId(); compositeId.baggage=first.baggageId(); compositeId.baggageSequence=1;
+        assertTrue(baggageItemRepository.existsById(compositeId));
+        assertEquals("Checked",baggageItemRepository.findById(compositeId).orElseThrow().baggageCategory);
+        assertEquals(1,first.history().size());
+
+        Baggage duplicateTag=new Baggage();
+        duplicateTag.ticket=ticketRepository.findById(ticketId).orElseThrow();
+        duplicateTag.baggageType="Checked"; duplicateTag.totalWeight=BigDecimal.ONE;
+        duplicateTag.baggageStatus="REGISTERED"; duplicateTag.baggageTag=first.baggageTag();
+        assertThrows(RuntimeException.class,()->baggageRepository.saveAndFlush(duplicateTag));
+
+        var second=baggageService.register(new BaggageRequest(ticketId,"Checked",new BigDecimal("2.00")),owner.userId);
+        assertNotEquals(first.baggageTag(),second.baggageTag());
+        assertEquals(new BigDecimal("1000.00"),second.excessFeeAmount());
+        assertEquals(new BigDecimal("22.00"),second.registeredWeight());
+        assertEquals(new BigDecimal("3500.00"),baggageService.summary().excessFeeTotal());
+    }
+
+    @Test
+    void baggageRejectsInvalidWeightsBrokenPassengerLinkAndOtherOwners() {
+        AuthUser owner=createUser("baggage-owner-two@example.in");
+        AuthUser other=createUser("baggage-other@example.in");
+        BookingDetailsResponse booking=bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat,"baggage-passenger-two@example.in","Traveler"))),owner.userId);
+        Long ticketId=booking.passengers().getFirst().ticketId();
+        assertEquals(404,assertThrows(ResponseStatusException.class,()->baggageService.quote(
+                new BaggageRequest(ticketId,"Cabin",new BigDecimal("1.00")),other.userId)).getStatusCode().value());
+        assertEquals(400,assertThrows(ResponseStatusException.class,()->baggageService.quote(
+                new BaggageRequest(ticketId,"Cabin",new BigDecimal("0.00")),owner.userId)).getStatusCode().value());
+        assertEquals(400,assertThrows(ResponseStatusException.class,()->baggageService.quote(
+                new BaggageRequest(ticketId,"Cabin",new BigDecimal("10.01")),owner.userId)).getStatusCode().value());
+
+        BookingPassengerId link=new BookingPassengerId(); link.booking=booking.bookingId(); link.passenger=booking.passengers().getFirst().passengerId();
+        bookingPassengerRepository.deleteById(link);
+        assertEquals(400,assertThrows(ResponseStatusException.class,()->baggageService.quote(
+                new BaggageRequest(ticketId,"Cabin",new BigDecimal("1.00")),owner.userId)).getStatusCode().value());
+    }
+
+    @Test
+    void baggageRejectsCancelledBookingsAndEnforcesTrackingTransitions() {
+        AuthUser owner=createUser("baggage-status-owner@example.in");
+        BookingDetailsResponse booking=bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat,"baggage-status-passenger@example.in","Status"))),owner.userId);
+        Long ticketId=booking.passengers().getFirst().ticketId();
+        var record=baggageService.register(new BaggageRequest(ticketId,"Cabin",new BigDecimal("6.00")),owner.userId);
+        var checked=baggageService.updateStatus(record.baggageId(),"CHECKED_IN","Bag accepted",owner.userId);
+        assertEquals("CHECKED_IN",checked.baggageStatus());
+        assertEquals(2,checked.history().size());
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->baggageService.updateStatus(
+                record.baggageId(),"DELIVERED",null,owner.userId)).getStatusCode().value());
+        assertEquals("CHECKED_IN",baggageItemRepository.findByBaggage_BaggageId(record.baggageId()).getFirst().baggageItemStatus);
+
+        BookingDetailsResponse second=bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(secondSeat,"baggage-cancelled@example.in","Cancelled"))),owner.userId);
+        bookingService.cancel(second.bookingId(),"Travel cancelled",owner.userId);
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->baggageService.register(
+                new BaggageRequest(second.passengers().getFirst().ticketId(),"Checked",new BigDecimal("5.00")),owner.userId)).getStatusCode().value());
+    }
+
+    @Test
+    void customerBaggageRoutesAreOwnerScopedAndAdminRoutesRequireAdminRole() throws Exception {
+        AuthUser owner=createUser("baggage-api-owner@example.in");
+        BookingDetailsResponse booking=bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat,"baggage-api-passenger@example.in","Api"))),owner.userId);
+        var created=baggageService.register(new BaggageRequest(booking.passengers().getFirst().ticketId(),"Cabin",new BigDecimal("5.00")),owner.userId);
+        String ownerToken="Bearer "+jwtService.issue(new UserPrincipal(owner.userId,owner.fullName,owner.email,owner.role));
+        mockMvc.perform(get("/api/baggage/mine").header("Authorization",ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].baggageTag").value(created.baggageTag()));
+        mockMvc.perform(get("/api/baggage/{id}/tracking",created.baggageId()).header("Authorization",customerToken()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/admin/baggage").header("Authorization",customerToken())).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/baggage/summary").header("Authorization",adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.totalBaggage").value(1));
+        mockMvc.perform(put("/api/admin/baggage/{id}/status",created.baggageId()).header("Authorization",customerToken())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CHECKED_IN\",\"note\":\"Accepted\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/admin/baggage/{id}/status",created.baggageId()).header("Authorization",adminToken())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CHECKED_IN\",\"note\":\"Accepted\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.baggageStatus").value("CHECKED_IN"));
+        mockMvc.perform(get("/api/baggage").header("Authorization",customerToken())).andExpect(status().isForbidden());
     }
 
     private AuthUser createUser(String email) {
