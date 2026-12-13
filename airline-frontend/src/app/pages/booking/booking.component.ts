@@ -1,8 +1,9 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { Flight } from '../../models/flight.model';
 import { Airport } from '../../models/airport.model';
+import { updateViewWhenSettled } from '../../shared/async-view';
 
 @Component({
   selector: 'app-booking',
@@ -14,6 +15,7 @@ export class BookingComponent implements OnInit {
   private readonly api = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   flights: Flight[] = [];
   passengers: any[] = [];
   seats: any[] = [];
@@ -34,26 +36,26 @@ export class BookingComponent implements OnInit {
   completed = false;
 
   ngOnInit(): void {
-    this.api.list<Flight>('flights').subscribe({
+    updateViewWhenSettled(
+      this.api.list<Flight>('flights'),
+      this.changeDetector,
+      () => (this.loading = false),
+    ).subscribe({
       next: (rows) => {
         this.flights = (rows ?? [])
           .slice()
           .sort((a, b) => (a.departureDatetime ?? '').localeCompare(b.departureDatetime ?? ''));
-        this.loading = false;
         const id = Number(this.route.snapshot.queryParamMap.get('flightId'));
         if (id) this.chooseFlight(id);
       },
       error: () => {
-        this.loading = false;
         this.error = 'Flights could not be loaded. Start the backend and retry.';
       },
     });
-    this.api
-      .list('passengers')
-      .subscribe({
-        next: (rows) => (this.passengers = rows ?? []),
-        error: () => (this.error = 'Passenger records could not be loaded.'),
-      });
+    updateViewWhenSettled(this.api.list('passengers'), this.changeDetector).subscribe({
+      next: (rows) => (this.passengers = rows ?? []),
+      error: () => (this.error = 'Passenger records could not be loaded.'),
+    });
     this.route.queryParamMap.subscribe((params) => {
       const id = Number(params.get('flightId'));
       if (id && id !== this.flightId) this.chooseFlight(id);
@@ -72,7 +74,7 @@ export class BookingComponent implements OnInit {
     const aircraftId = Number(this.selectedFlight.aircraft?.aircraftId);
     let loadedSeats = false;
     let loadedTickets = false;
-    this.api.list('seats').subscribe({
+    updateViewWhenSettled(this.api.list('seats'), this.changeDetector).subscribe({
       next: (rows) => {
         this.seats = (rows ?? [])
           .filter((seat: any) => Number(seat.aircraft?.aircraftId) === aircraftId)
@@ -88,7 +90,7 @@ export class BookingComponent implements OnInit {
         this.loadingSeats = false;
       },
     });
-    this.api.list('tickets').subscribe({
+    updateViewWhenSettled(this.api.list('tickets'), this.changeDetector).subscribe({
       next: (rows) => {
         this.tickets = (rows ?? []).filter(
           (ticket: any) => Number(ticket.flight?.flightId) === Number(id),
@@ -175,7 +177,10 @@ export class BookingComponent implements OnInit {
     };
     this.saving = true;
     this.completed = false;
-    this.api.create('bookings', bookingPayload).subscribe({
+    updateViewWhenSettled(
+      this.api.create('bookings', bookingPayload),
+      this.changeDetector,
+    ).subscribe({
       next: (booking) => {
         this.confirmation = {
           booking,
@@ -198,26 +203,27 @@ export class BookingComponent implements OnInit {
       return;
     }
     const passengerId = this.selectedPassengerIds[index];
-    this.api
-      .createBookingPassenger({
+    updateViewWhenSettled(
+      this.api.createBookingPassenger({
         booking: { bookingId: booking.bookingId },
         passenger: { passengerId },
         passengerSequence: index + 1,
         passengerType: 'Adult',
         specialRequest: null,
-      })
-      .subscribe({
-        next: () => {
-          this.createPassengerLinks(booking, pnr, index + 1);
-        },
-        error: (err) => {
-          this.partialFailure(
-            'Booking saved but passenger information could not be fully linked',
-            err,
-            index,
-          );
-        },
-      });
+      }),
+      this.changeDetector,
+    ).subscribe({
+      next: () => {
+        this.createPassengerLinks(booking, pnr, index + 1);
+      },
+      error: (err) => {
+        this.partialFailure(
+          'Booking saved but passenger information could not be fully linked',
+          err,
+          index,
+        );
+      },
+    });
   }
   private createTickets(booking: any, pnr: string, index: number): void {
     if (index >= this.selectedPassengerIds.length) {
@@ -240,7 +246,7 @@ export class BookingComponent implements OnInit {
       ticketStatus: 'Issued',
       fareAmount: Number(this.fareAmount),
     };
-    this.api.create('tickets', payload).subscribe({
+    updateViewWhenSettled(this.api.create('tickets', payload), this.changeDetector).subscribe({
       next: (ticket) => {
         this.confirmation.tickets.push(ticket);
         this.createTickets(booking, pnr, index + 1);
@@ -255,25 +261,26 @@ export class BookingComponent implements OnInit {
     });
   }
   private createDemoPayment(booking: any, pnr: string): void {
-    this.api
-      .create('payments', {
+    updateViewWhenSettled(
+      this.api.create('payments', {
         booking: { bookingId: booking.bookingId },
         paymentDate: this.localDateTime(),
         paymentAmount: Number(this.fareAmount) * this.selectedPassengerIds.length,
         paymentMethod: this.paymentMethod,
         paymentStatus: 'Demo only',
         transactionReference: `DEMO-${pnr}`,
-      })
-      .subscribe({
-        next: () => {
-          this.confirmation.demoPayment = true;
-          this.finishBooking();
-        },
-        error: (err) => {
-          this.error = `Booking and tickets are saved. The demo payment record could not be saved: ${this.apiError(err, 'request failed')}`;
-          this.finishBooking(false);
-        },
-      });
+      }),
+      this.changeDetector,
+    ).subscribe({
+      next: () => {
+        this.confirmation.demoPayment = true;
+        this.finishBooking();
+      },
+      error: (err) => {
+        this.error = `Booking and tickets are saved. The demo payment record could not be saved: ${this.apiError(err, 'request failed')}`;
+        this.finishBooking(false);
+      },
+    });
   }
   private finishBooking(showSuccess = true): void {
     this.saving = false;
@@ -291,6 +298,7 @@ export class BookingComponent implements OnInit {
     this.error = `${message}. ${index ? `${index} passenger record(s) completed before the error. ` : ''}${this.apiError(err, 'Check the backend response')}`;
   }
   private apiError(err: any, fallback: string): string {
+    if (err instanceof Error) return err.message;
     return (
       err?.error?.message ||
       (err?.status === 0

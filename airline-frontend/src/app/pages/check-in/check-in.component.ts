@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { ApiService } from '../../services/api.service';
+import { updateViewWhenSettled } from '../../shared/async-view';
 
 @Component({
   selector: 'app-check-in',
@@ -10,6 +11,7 @@ import { ApiService } from '../../services/api.service';
 })
 export class CheckInComponent {
   private readonly api = inject(ApiService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   pnr = '';
   loading = false;
   savingId: number | null = null;
@@ -33,11 +35,15 @@ export class CheckInComponent {
       return;
     }
     this.loading = true;
-    forkJoin({
-      bookings: this.api.list('bookings'),
-      tickets: this.api.list('tickets'),
-      checkins: this.api.list('checkins'),
-    }).subscribe({
+    updateViewWhenSettled(
+      forkJoin({
+        bookings: this.api.list('bookings'),
+        tickets: this.api.list('tickets'),
+        checkins: this.api.list('checkins'),
+      }),
+      this.changeDetector,
+      () => (this.loading = false),
+    ).subscribe({
       next: (data) => {
         this.booking =
           data.bookings.find((item: any) => String(item.pnrCode).toUpperCase() === code) ?? null;
@@ -55,14 +61,13 @@ export class CheckInComponent {
               'This booking has no ticket records yet. Contact the airline project administrator.';
         } else
           this.error = 'No booking was found for that reference. Check the code and try again.';
-        this.loading = false;
       },
       error: (err) => {
         this.error =
-          err?.status === 0
+          (err instanceof Error ? err.message : null) ||
+          (err?.status === 0
             ? 'Could not reach the backend at http://localhost:8081.'
-            : 'Booking details could not be loaded. Try again.';
-        this.loading = false;
+            : 'Booking details could not be loaded. Try again.');
       },
     });
   }
@@ -73,30 +78,31 @@ export class CheckInComponent {
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const datetime = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    this.api
-      .create('checkins', {
+    updateViewWhenSettled(
+      this.api.create('checkins', {
         ticket: { ticketId: ticket.ticketId },
         checkinDatetime: datetime,
         checkinMethod: 'Web',
         checkinStatus: 'Completed',
         boardingGroup: 'A',
-      })
-      .subscribe({
-        next: (record) => {
-          this.checkins = [...this.checkins, record];
-          this.boardingPass = ticket;
-          this.notice = 'Check-in record saved.';
-          this.savingId = null;
-        },
-        error: (err) => {
-          this.error =
-            err?.error?.message ||
-            (err?.status === 409
-              ? 'A check-in record already exists for this ticket.'
-              : 'Check-in could not be saved.');
-          this.savingId = null;
-        },
-      });
+      }),
+      this.changeDetector,
+      () => (this.savingId = null),
+    ).subscribe({
+      next: (record) => {
+        this.checkins = [...this.checkins, record];
+        this.boardingPass = ticket;
+        this.notice = 'Check-in record saved.';
+      },
+      error: (err) => {
+        this.error =
+          (err instanceof Error ? err.message : null) ||
+          err?.error?.message ||
+          (err?.status === 409
+            ? 'A check-in record already exists for this ticket.'
+            : 'Check-in could not be saved.');
+      },
+    });
   }
   existingCheckin(ticket: any): any {
     return this.checkins.find((row) => Number(row.ticket?.ticketId) === Number(ticket.ticketId));

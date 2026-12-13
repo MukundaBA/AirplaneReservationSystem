@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -9,7 +9,14 @@ export class ApiService {
   private readonly base = environment.apiUrl;
 
   list<T = Record<string, any>>(resource: string): Observable<T[]> {
-    return this.http.get<T[]>(`${this.base}/${resource}`);
+    return this.http.get<unknown>(`${this.base}/${resource}`).pipe(
+      map((response) => {
+        if (!Array.isArray(response)) {
+          throw new ApiResponseShapeError(resource);
+        }
+        return response as T[];
+      }),
+    );
   }
   get<T = Record<string, any>>(resource: string, id: number | string): Observable<T> {
     return this.http.get<T>(`${this.base}/${resource}/${id}`);
@@ -38,5 +45,14 @@ export class ApiService {
   }
   createBookingPassenger(body: unknown): Observable<Record<string, any>> {
     return this.create('booking-passengers', body);
+  }
+}
+
+export class ApiResponseShapeError extends Error {
+  constructor(resource: string) {
+    super(
+      `The /${resource} endpoint returned a non-array response; this API returns record arrays.`,
+    );
+    this.name = 'ApiResponseShapeError';
   }
 }

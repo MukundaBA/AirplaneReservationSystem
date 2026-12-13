@@ -1,4 +1,5 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
+import { updateViewWhenSettled } from '../../shared/async-view';
 import { Airport } from '../../models/airport.model';
 import { Flight } from '../../models/flight.model';
 import { AirportService } from '../../services/airport.service';
@@ -13,6 +14,7 @@ import { FlightService } from '../../services/flight.service';
 export class HomeComponent implements OnInit {
   private readonly airportService = inject(AirportService);
   private readonly flightService = inject(FlightService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   airports: Airport[] = [];
   fromAirportId: number | null = null;
@@ -34,16 +36,21 @@ export class HomeComponent implements OnInit {
     this.loadingAirports = true;
     this.airportError = '';
 
-    this.airportService.getAll().subscribe({
+    updateViewWhenSettled(
+      this.airportService.getAll(),
+      this.changeDetector,
+      () => (this.loadingAirports = false),
+    ).subscribe({
       next: (airports) => {
         this.airports = [...(airports ?? [])].sort((a, b) =>
           (a.city ?? '').localeCompare(b.city ?? ''),
         );
-        this.loadingAirports = false;
       },
-      error: () => {
-        this.airportError = 'Airports could not be loaded. Check that the backend is running on port 8081.';
-        this.loadingAirports = false;
+      error: (err) => {
+        this.airportError =
+          err instanceof Error
+            ? err.message
+            : 'Airports could not be loaded. Check that the backend is running on port 8081.';
       },
     });
   }
@@ -70,7 +77,11 @@ export class HomeComponent implements OnInit {
     }
 
     this.loadingFlights = true;
-    this.flightService.getAll().subscribe({
+    updateViewWhenSettled(
+      this.flightService.getAll(),
+      this.changeDetector,
+      () => (this.loadingFlights = false),
+    ).subscribe({
       next: (flights) => {
         this.results = (flights ?? []).filter((flight) => {
           const correctRoute =
@@ -80,12 +91,13 @@ export class HomeComponent implements OnInit {
           const notCancelled = !(flight.flightStatus ?? '').toLowerCase().includes('cancel');
           return correctRoute && correctDate && notCancelled;
         });
-        this.loadingFlights = false;
       },
-      error: () => {
-        this.searchError = 'Flights could not be loaded. Check the backend connection and try again.';
+      error: (err) => {
+        this.searchError =
+          err instanceof Error
+            ? err.message
+            : 'Flights could not be loaded. Check the backend connection and try again.';
         this.results = null;
-        this.loadingFlights = false;
       },
     });
   }

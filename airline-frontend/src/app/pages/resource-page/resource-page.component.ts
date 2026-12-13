@@ -1,8 +1,9 @@
-import { Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription, forkJoin } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { RESOURCES, ResourceConfig, ResourceField } from '../../models/resource.model';
+import { updateViewWhenSettled } from '../../shared/async-view';
 
 @Component({
   selector: 'app-resource-page',
@@ -14,6 +15,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private routeSub?: Subscription;
   config?: ResourceConfig;
   rows: any[] = [];
@@ -70,14 +72,16 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     if (!this.config) return;
     this.loading = true;
     this.error = '';
-    this.api.list(this.config.key).subscribe({
+    updateViewWhenSettled(
+      this.api.list(this.config.key),
+      this.changeDetector,
+      () => (this.loading = false),
+    ).subscribe({
       next: (rows) => {
         this.rows = rows ?? [];
-        this.loading = false;
       },
       error: (err) => {
         this.error = this.errorMessage(err);
-        this.loading = false;
       },
     });
   }
@@ -96,7 +100,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     }
     const requests: Record<string, any> = {};
     for (const key of resources) requests[key] = this.api.list(key);
-    forkJoin(requests).subscribe({
+    updateViewWhenSettled(forkJoin(requests), this.changeDetector).subscribe({
       next: (values) => {
         this.references = values as Record<string, any[]>;
       },
@@ -175,9 +179,8 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
       this.editing && !this.config.composite
         ? this.api.update(this.config.key, this.rowId(this.editing), body)
         : this.api.create(this.config.key, body);
-    request.subscribe({
+    updateViewWhenSettled(request, this.changeDetector, () => (this.saving = false)).subscribe({
       next: () => {
-        this.saving = false;
         this.showForm = false;
         this.editing = null;
         this.notice = `${this.config!.singular} ${wasEditing ? 'updated' : 'saved'} successfully.`;
@@ -185,7 +188,6 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.error = this.errorMessage(err);
-        this.saving = false;
       },
     });
   }
@@ -206,14 +208,12 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
         this.compositeValue(row, second),
       );
     } else request = this.api.remove(this.config.key, this.rowId(row));
-    request.subscribe({
+    updateViewWhenSettled(request, this.changeDetector, () => (this.deletingId = null)).subscribe({
       next: () => {
-        this.deletingId = null;
         this.notice = `${this.config!.singular} deleted.`;
         this.loadRows();
       },
       error: (err) => {
-        this.deletingId = null;
         this.error = this.errorMessage(err);
       },
     });
@@ -266,9 +266,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   trackField(_: number, field: ResourceField): string {
     return field.key;
   }
-  trackRow(_: number, row: any): string | number {
-    return this.rowId(row);
-  }
+  trackRow = (_: number, row: any): string | number => this.rowId(row);
   printTicket(row: any): void {
     this.printedTicket = row;
     window.setTimeout(() => window.print(), 100);
@@ -300,42 +298,44 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     const date = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const cancellationDate = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-    this.api
-      .create('cancellations', {
+    updateViewWhenSettled(
+      this.api.create('cancellations', {
         booking: { bookingId: booking.bookingId },
         cancellationDate,
         cancellationReason: this.cancellationReason.trim(),
         refundAmount: this.refundAmount === null ? null : Number(this.refundAmount),
         refundStatus: 'Requested',
-      })
-      .subscribe({
-        next: () =>
-          this.api
-            .update('bookings', booking.bookingId, {
-              pnrCode: booking.pnrCode,
-              bookingDate: booking.bookingDate,
-              bookingStatus: 'Cancelled',
-              totalAmount: booking.totalAmount,
-            })
-            .subscribe({
-              next: () => {
-                this.cancelling = false;
-                this.cancellationTarget = null;
-                this.notice = `Booking ${booking.pnrCode} cancelled and refund request saved.`;
-                this.loadRows();
-              },
-              error: (err) => {
-                this.cancelling = false;
-                this.cancellationTarget = null;
-                this.error = `Cancellation request saved, but booking status could not be updated: ${this.errorMessage(err)}`;
-                this.loadRows();
-              },
-            }),
-        error: (err) => {
-          this.cancelling = false;
-          this.error = this.errorMessage(err);
-        },
-      });
+      }),
+      this.changeDetector,
+    ).subscribe({
+      next: () =>
+        updateViewWhenSettled(
+          this.api.update('bookings', booking.bookingId, {
+            pnrCode: booking.pnrCode,
+            bookingDate: booking.bookingDate,
+            bookingStatus: 'Cancelled',
+            totalAmount: booking.totalAmount,
+          }),
+          this.changeDetector,
+        ).subscribe({
+          next: () => {
+            this.cancelling = false;
+            this.cancellationTarget = null;
+            this.notice = `Booking ${booking.pnrCode} cancelled and refund request saved.`;
+            this.loadRows();
+          },
+          error: (err) => {
+            this.cancelling = false;
+            this.cancellationTarget = null;
+            this.error = `Cancellation request saved, but booking status could not be updated: ${this.errorMessage(err)}`;
+            this.loadRows();
+          },
+        }),
+      error: (err) => {
+        this.cancelling = false;
+        this.error = this.errorMessage(err);
+      },
+    });
   }
   inputType(field: ResourceField): string {
     return field.kind === 'number'
@@ -377,6 +377,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   }
   private errorMessage(err: any): string {
     if (!err) return 'The request could not be completed.';
+    if (err instanceof Error && err.message) return err.message;
     if (typeof err.error === 'string' && err.error) return err.error;
     if (err.error?.message) return err.error.message;
     if (err.status === 0)

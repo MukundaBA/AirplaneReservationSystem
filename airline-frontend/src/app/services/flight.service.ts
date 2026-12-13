@@ -1,27 +1,25 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { environment } from '../../environments/environment';
 import { Flight } from '../models/flight.model';
+import { ApiService } from './api.service';
 
 @Injectable({ providedIn: 'root' })
 export class FlightService {
-  private readonly http = inject(HttpClient);
-  private readonly endpoint = `${environment.apiUrl}/flights`;
+  private readonly api = inject(ApiService);
 
   getAll(): Observable<Flight[]> {
-    return this.http.get<Flight[]>(this.endpoint);
+    return this.api.list<Flight>('flights');
   }
 
   create(flight: Partial<Flight>): Observable<Flight> {
-    return this.http.post<Flight>(this.endpoint, flight);
+    return this.api.create<Flight>('flights', flight);
   }
 
   update(id: number, flight: Partial<Flight>): Observable<Flight> {
-    return this.http.put<Flight>(`${this.endpoint}/${id}`, flight);
+    return this.api.update<Flight>('flights', id, flight);
   }
 
   delete(id: number): Observable<string> {
-    return this.http.delete(`${this.endpoint}/${id}`, { responseType: 'text' });
+    return this.api.remove('flights', id);
   }
 }

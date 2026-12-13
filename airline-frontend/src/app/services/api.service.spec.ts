@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ApiService } from './api.service';
+import { ApiResponseShapeError, ApiService } from './api.service';
 import { environment } from '../../environments/environment';
 
 describe('ApiService', () => {
@@ -44,5 +44,17 @@ describe('ApiService', () => {
     const request = http.expectOne(`${environment.apiUrl}/booking-passengers/12/7`);
     expect(request.request.method).toBe('DELETE');
     request.flush('Booking passenger deleted');
+  });
+
+  it('returns list response arrays and rejects a non-array list response clearly', () => {
+    let records: any[] | undefined;
+    service.list('flights').subscribe((rows) => (records = rows));
+    http.expectOne(`${environment.apiUrl}/flights`).flush([{ flightId: 21 }]);
+    expect(records).toEqual([{ flightId: 21 }]);
+
+    let failure: unknown;
+    service.list('passengers').subscribe({ error: (err) => (failure = err) });
+    http.expectOne(`${environment.apiUrl}/passengers`).flush({ content: [{ passengerId: 4 }] });
+    expect(failure).toBeInstanceOf(ApiResponseShapeError);
   });
 });
