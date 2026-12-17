@@ -91,6 +91,11 @@ export interface BookingRequest {
   passengers: BookingTravelerInput[];
 }
 
+export interface DraftBookingCompletionRequest {
+  flightId: number;
+  passengers: { passengerId: number; seatId: number }[];
+}
+
 export interface SeatAvailability extends Seat {
   aircraftId: number;
   available: boolean;

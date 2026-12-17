@@ -4,8 +4,9 @@
     <div class="booking-heading">
       <div>
         <span class="section-kicker">PLAN YOUR JOURNEY</span>
-        <h1>Book your flight</h1>
-        <p>Choose a flight, enter traveler details and assign available seats.</p>
+        <h1>{{ completionMode ? 'Complete your booking' : 'Book your flight' }}</h1>
+        <p *ngIf="!completionMode">Choose a flight, enter traveler details and assign available seats.</p>
+        <p *ngIf="completionMode">Choose a flight and seats for the passengers already linked to booking {{ completionBookingReference }}.</p>
       </div>
       <div class="step-label"><span>01</span> Review & book</div>
     </div>
@@ -14,11 +15,12 @@
       <span>{{ error }}</span>
       <button type="button" (click)="error = ''" aria-label="Dismiss">×</button>
     </div>
+    <p class="loading-state" *ngIf="completionMode && loadingDraft" role="status">Loading the passengers linked to this booking…</p>
 
     <section class="success-card confirmation-card" *ngIf="completed && confirmation as booking">
       <div class="success-icon">✓</div>
       <div class="success-main">
-        <span class="section-kicker">Booking confirmed</span>
+        <span class="section-kicker">{{ completionMode ? 'Draft booking completed' : 'Booking confirmed' }}</span>
         <h2>Reference {{ booking.pnrCode }}</h2>
         <p>{{ booking.bookingStatus }} · Booking #{{ booking.bookingId }}</p>
         <div class="confirmation-detail-grid" *ngIf="booking.flight as flight">
@@ -51,6 +53,7 @@
           <strong>₹{{ booking.totalAmount | number: '1.2-2' }}</strong>
         </div>
         <div class="confirmation-actions">
+          <a *ngIf="completionMode" class="primary-button" [routerLink]="['/payment']" [queryParams]="{ pnr: booking.pnrCode }">Continue to payment <span>→</span></a>
           <button class="secondary-button" type="button" (click)="printConfirmation()">
             Print confirmation
           </button>
@@ -82,7 +85,7 @@
             [(ngModel)]="flightId"
             name="flightId"
             (ngModelChange)="chooseFlight($event)"
-            [disabled]="loading || !flights.length || saving"
+            [disabled]="loading || loadingDraft || !flights.length || saving"
           >
             <option [ngValue]="null">Choose a flight</option>
             <option *ngFor="let flight of flights; trackBy: trackById" [ngValue]="flight.flightId">
@@ -124,12 +127,12 @@
           <div class="card-title">
             <span class="step-number">2</span>
             <div>
-              <h2>Traveler details</h2>
-              <p>
-                Passenger records are matched by passport or email to avoid unnecessary duplicates.
-              </p>
+              <h2>{{ completionMode ? 'Passengers on this draft' : 'Traveler details' }}</h2>
+              <p *ngIf="!completionMode">Passenger records are matched by passport or email to avoid unnecessary duplicates.</p>
+              <p *ngIf="completionMode">These passenger records and the PNR stay with the existing booking.</p>
             </div>
             <button
+              *ngIf="!completionMode"
               class="mini-link add-traveler"
               type="button"
               (click)="addTraveler()"
@@ -140,18 +143,27 @@
           </div>
           <div class="traveler-form-card" *ngFor="let traveler of travelers; let i = index">
             <div class="traveler-form-heading">
-              <strong>Traveler {{ i + 1 }}</strong>
+              <strong>Traveler {{ i + 1 }} · {{ passengerName(traveler) }}</strong>
               <button
                 type="button"
                 class="remove-traveler"
-                *ngIf="travelers.length > 1"
+                *ngIf="!completionMode && travelers.length > 1"
                 (click)="removeTraveler(i)"
                 [disabled]="saving"
               >
                 Remove
               </button>
             </div>
-            <div class="traveler-fields">
+            <div class="traveler-fields completion-passenger-fields" *ngIf="completionMode">
+              <div><small>Passenger type</small><strong>{{ traveler.passengerType }}</strong></div>
+              <div class="traveler-seat">
+                <small>Assigned seat</small>
+                <button type="button" [class.active]="assigningTravelerIndex === i" (click)="assignSeatToTraveler(i)" [disabled]="saving || !selectedFlight">
+                  {{ assignedSeat(traveler) }}
+                </button>
+              </div>
+            </div>
+            <div class="traveler-fields" *ngIf="!completionMode">
               <label
                 >First name<input
                   [(ngModel)]="traveler.firstName"
@@ -310,6 +322,10 @@
           </div>
           <div class="summary-line">
             <span>Travelers</span><strong>{{ travelers.length }}</strong>
+          </div>
+          <div class="summary-line passenger-fare-line" *ngFor="let traveler of travelers">
+            <span>{{ passengerName(traveler) }} · {{ assignedSeat(traveler) }}</span>
+            <strong>{{ selectedFlight?.baseFare ? ('₹' + (selectedFlight?.baseFare | number: '1.2-2')) : '—' }}</strong>
           </div>
           <div class="summary-line">
             <span>Seats assigned</span

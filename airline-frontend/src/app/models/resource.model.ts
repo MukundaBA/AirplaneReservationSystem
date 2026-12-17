@@ -200,16 +200,30 @@ export const RESOURCES: ResourceConfig[] = [
     label: 'Bookings',
     singular: 'booking',
     idKey: 'bookingId',
-    description: 'Reservation references and booking status.',
+    description: 'Booking drafts and current customer completion/payment state.',
     deletionPolicy: 'workflow',
     fields: [
-      { ...text('pnrCode', 'Booking reference (PNR)', true), readonly: true },
-      date('bookingDate', 'Booking date and time', false, true),
+      { ...number('bookingId', 'Booking ID'), readonly: true },
+      { ...text('pnrCode', 'Booking reference (PNR)'), readonly: true },
       {
-        ...select('bookingStatus', 'Booking status', ['Confirmed', 'Pending', 'Cancelled'], true),
-        readonly: true,
+        ...date('bookingDate', 'Booking date and time', false, true),
+        hint: 'Optional for a new draft; if omitted, the backend uses the current date and time.',
       },
-      { ...number('totalAmount', 'Total amount'), readonly: true },
+      {
+        ...relation('ownerUser', 'Booking owner', 'admin/customers', 'userId', 'fullName', true),
+        hint: 'Optional on creation. Existing owners can be changed only while the draft is eligible; use the Assign owner row action.',
+      },
+      {
+        ...select('bookingStatus', 'Booking status', ['Confirmed', 'Pending', 'Cancelled']),
+        readonly: true,
+        hint: 'Status is managed by the reservation workflow. New admin records are Pending drafts.',
+      },
+      { ...text('completionState', 'Completion state'), readonly: true },
+      {
+        ...number('totalAmount', 'Total amount (INR)'),
+        readonly: true,
+        hint: 'Fare is calculated by the booking workflow and cannot be changed here.',
+      },
     ],
   },
   {
@@ -223,9 +237,12 @@ export const RESOURCES: ResourceConfig[] = [
     fields: [
       relation('booking', 'Booking', 'bookings', 'bookingId', 'pnrCode'),
       relation('passenger', 'Passenger', 'passengers', 'passengerId', 'lastName'),
-      number('passengerSequence', 'Passenger sequence', true),
+      {
+        ...number('passengerSequence', 'Passenger sequence', true),
+        hint: 'Use a whole number from 1 to 9; each number can appear once per booking.',
+      },
       select('passengerType', 'Passenger type', ['Adult', 'Child', 'Infant'], true),
-      text('specialRequest', 'Special request'),
+      { key: 'specialRequest', label: 'Special request', kind: 'textarea', hint: 'Up to 255 characters.' },
     ],
   },
   {

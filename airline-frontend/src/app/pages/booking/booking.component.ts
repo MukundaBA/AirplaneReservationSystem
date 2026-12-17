@@ -14,6 +14,7 @@ import { updateViewWhenSettled } from '../../shared/async-view';
 
 interface TravelerForm extends Omit<BookingTravelerInput, 'seatId'> {
   seatId: number | null;
+  passengerId?: number;
 }
 
 @Component({
@@ -37,14 +38,23 @@ export class BookingComponent implements OnInit, OnDestroy {
   assigningTravelerIndex = 0;
   loading = true;
   loadingSeats = false;
+  loadingDraft = false;
   saving = false;
   error = '';
   seatError = '';
   confirmation: BookingDetails | null = null;
   completed = false;
+  completionMode = false;
+  completionPnr = '';
   readonly maxDate = this.localDateValue();
 
   ngOnInit(): void {
+    const bookingId = Number(this.route.snapshot.paramMap?.get('bookingId'));
+    this.completionMode = Number.isInteger(bookingId) && bookingId > 0;
+    if (this.completionMode) {
+      this.travelers = [];
+      this.loadCompletionDraft(bookingId);
+    }
     updateViewWhenSettled(
       this.flightsApi.getAll(),
       this.changeDetector,
@@ -106,13 +116,13 @@ export class BookingComponent implements OnInit, OnDestroy {
   }
 
   addTraveler(): void {
-    if (this.travelers.length >= 9) return;
+    if (this.completionMode || this.travelers.length >= 9) return;
     this.travelers = [...this.travelers, this.createTraveler()];
     this.assigningTravelerIndex = this.travelers.length - 1;
   }
 
   removeTraveler(index: number): void {
-    if (this.travelers.length <= 1) return;
+    if (this.completionMode || this.travelers.length <= 1) return;
     this.travelers = this.travelers.filter((_, itemIndex) => itemIndex !== index);
     this.assigningTravelerIndex = Math.min(this.assigningTravelerIndex, this.travelers.length - 1);
   }
@@ -178,6 +188,7 @@ export class BookingComponent implements OnInit, OnDestroy {
     if (
       !this.selectedFlight ||
       this.loading ||
+      this.loadingDraft ||
       this.loadingSeats ||
       this.seatError ||
       this.saving
@@ -186,6 +197,7 @@ export class BookingComponent implements OnInit, OnDestroy {
     }
     if (!this.selectedFlight.baseFare || this.selectedFlight.baseFare <= 0) return false;
     if (this.travelers.some((traveler) => traveler.seatId === null)) return false;
+    if (this.completionMode) return this.travelers.length > 0 && this.travelers.every((traveler) => !!traveler.passengerId);
     return this.travelers.every((traveler) => this.isValidTraveler(traveler));
   }
 
@@ -210,8 +222,12 @@ export class BookingComponent implements OnInit, OnDestroy {
       this.error = 'This flight does not have a valid stored fare yet.';
       return;
     }
-    if (!this.travelers.every((traveler) => this.isValidTraveler(traveler))) {
+    if (!this.completionMode && !this.travelers.every((traveler) => this.isValidTraveler(traveler))) {
       this.error = 'Complete each traveler’s name, date of birth, email and phone number.';
+      return;
+    }
+    if (!this.travelers.length || (this.completionMode && this.travelers.some((traveler) => !traveler.passengerId))) {
+      this.error = 'This draft has no valid associated passengers. Ask an administrator to review it.';
       return;
     }
     if (this.travelers.some((traveler) => traveler.seatId === null)) {
@@ -238,10 +254,16 @@ export class BookingComponent implements OnInit, OnDestroy {
         passengerType: traveler.passengerType,
       })),
     };
+    const request$ = this.completionMode
+      ? this.bookingApi.completeDraft(this.completionBookingId!, {
+          flightId: this.selectedFlight.flightId,
+          passengers: this.travelers.map((traveler) => ({ passengerId: traveler.passengerId!, seatId: traveler.seatId! })),
+        })
+      : this.bookingApi.confirm(request);
 
     this.saving = true;
     updateViewWhenSettled(
-      this.bookingApi.confirm(request),
+      request$,
       this.changeDetector,
       () => (this.saving = false),
     ).subscribe({
@@ -279,6 +301,55 @@ export class BookingComponent implements OnInit, OnDestroy {
       passportNumber: '',
       passengerType: 'Adult',
     };
+  }
+
+  private completionBookingId: number | null = null;
+
+  private loadCompletionDraft(bookingId: number): void {
+    this.completionBookingId = bookingId;
+    this.loadingDraft = true;
+    updateViewWhenSettled(
+      this.bookingApi.mine(),
+      this.changeDetector,
+      () => (this.loadingDraft = false),
+    ).subscribe({
+      next: (bookings) => {
+        const draft = bookings.find((item) => Number(item.bookingId) === bookingId);
+        if (!draft) {
+          this.error = 'This booking is not available in your account.';
+          return;
+        }
+        if (draft.bookingStatus.toLowerCase() !== 'pending' || draft.flight || draft.passengers.some((passenger) => passenger.ticketId)) {
+          this.error = 'This booking is no longer an incomplete draft. Refresh My Bookings to see its current status.';
+          return;
+        }
+        if (!draft.passengers.length) {
+          this.error = 'This draft has no passengers yet. Ask an administrator to add its passengers before completing it.';
+          return;
+        }
+        this.completionPnr = draft.pnrCode;
+        this.travelers = draft.passengers.map((passenger) => ({
+          passengerId: passenger.passengerId,
+          seatId: null,
+          firstName: passenger.firstName,
+          middleName: passenger.middleName ?? '',
+          lastName: passenger.lastName,
+          dateOfBirth: '',
+          gender: '',
+          email: '',
+          phoneNumber: '',
+          passportNumber: '',
+          passengerType: passenger.passengerType as BookingTravelerInput['passengerType'],
+        }));
+      },
+      error: (err) => {
+        this.error = this.apiError(err, 'The draft booking could not be loaded.');
+      },
+    });
+  }
+
+  get completionBookingReference(): string {
+    return this.completionPnr || 'Loading draft…';
   }
 
   private localDateValue(): string {

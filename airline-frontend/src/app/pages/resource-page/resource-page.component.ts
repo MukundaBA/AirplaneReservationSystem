@@ -1,5 +1,6 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { NgForm } from '@angular/forms';
 import { Subscription, forkJoin } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { RESOURCES, ResourceConfig, ResourceField } from '../../models/resource.model';
@@ -20,6 +21,8 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   config?: ResourceConfig;
   rows: any[] = [];
   references: Record<string, any[]> = {};
+  referencesLoading = false;
+  referencesError = false;
   form: Record<string, any> = {};
   editing: any = null;
   search = '';
@@ -33,6 +36,9 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   cancellationTarget: any = null;
   cancellationReason = '';
   cancelling = false;
+  ownerTarget: any = null;
+  ownerSelection: number | null = null;
+  assigningOwner = false;
   readonly allResources = RESOURCES;
 
   ngOnInit(): void {
@@ -41,6 +47,8 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
       this.config = RESOURCES.find((item) => item.key === key);
       this.editing = null;
       this.showForm = false;
+      this.ownerTarget = null;
+      this.ownerSelection = null;
       this.cancellationTarget = null;
       this.search = '';
       this.error = '';
@@ -72,7 +80,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.error = '';
     updateViewWhenSettled(
-      this.api.list(this.config.key),
+      this.api.list(this.config.key === 'bookings' ? 'bookings/admin' : this.config.key),
       this.changeDetector,
       () => (this.loading = false),
     ).subscribe({
@@ -95,16 +103,22 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     ];
     if (!resources.length) {
       this.references = {};
+      this.referencesLoading = false;
+      this.referencesError = false;
       return;
     }
+    this.referencesLoading = true;
+    this.referencesError = false;
     const requests: Record<string, any> = {};
     for (const key of resources) requests[key] = this.api.list(key);
-    updateViewWhenSettled(forkJoin(requests), this.changeDetector).subscribe({
+    updateViewWhenSettled(forkJoin(requests), this.changeDetector, () => (this.referencesLoading = false)).subscribe({
       next: (values) => {
         this.references = values as Record<string, any[]>;
       },
-      error: () => {
+      error: (err) => {
         this.references = {};
+        this.referencesError = true;
+        this.error = this.errorMessage(err);
       },
     });
   }
@@ -114,6 +128,14 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     this.notice = '';
     this.form = {};
     for (const field of this.config?.fields ?? []) this.form[field.key] = '';
+    if (this.config?.key === 'bookings') {
+      this.form['bookingStatus'] = 'Pending';
+      this.form['totalAmount'] = 0;
+    }
+    if (this.config?.key === 'booking-passengers') {
+      this.form['passengerSequence'] = 1;
+      this.form['passengerType'] = 'Adult';
+    }
     this.showForm = true;
     window.setTimeout(
       () =>
@@ -124,7 +146,7 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     );
   }
   beginEdit(row: any): void {
-    if (!this.config || this.config.composite) return;
+    if (!this.config || (this.config.composite && this.config.key !== 'booking-passengers')) return;
     this.editing = row;
     this.error = '';
     this.notice = '';
@@ -132,6 +154,8 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     for (const field of this.config.fields) {
       const value = row[field.key];
       if (field.kind === 'relation') this.form[field.key] = value?.[field.idKey!] ?? '';
+      else if (this.config.key === 'bookings' && field.key === 'ownerUser')
+        this.form[field.key] = this.ownerLabel(row);
       else if (field.kind === 'list')
         this.form[field.key] = Array.isArray(value) ? value.join(', ') : '';
       else if (field.kind === 'datetime-local' && value)
@@ -153,16 +177,31 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     this.error = '';
   }
 
-  save(): void {
+  save(recordForm?: NgForm): void {
     if (!this.config || this.saving) return;
     this.error = '';
     this.notice = '';
+    if (recordForm?.invalid) {
+      recordForm.control.markAllAsTouched();
+      this.error = 'Complete the required fields and correct any invalid values before saving.';
+      return;
+    }
+    if (this.config.key === 'booking-passengers' && !this.validateBookingPassengerForm()) return;
     const body: Record<string, any> = {};
     for (const field of this.config.fields) {
       const raw = this.form[field.key];
+      if (this.config.key === 'bookings' && !this.editing && field.readonly) continue;
+      if (this.config.key === 'bookings' && this.editing && field.key === 'ownerUser') continue;
+      if (this.config.key === 'bookings' && field.key === 'completionState') continue;
+      if (this.config.key === 'bookings' && field.key === 'bookingDate' && (raw === '' || raw == null)) {
+        body[field.key] = null;
+        continue;
+      }
       if (field.kind === 'relation') {
-        body[field.key] =
-          raw === '' || raw === null || raw === undefined ? null : { [field.idKey!]: Number(raw) };
+        const value = raw === '' || raw === null || raw === undefined ? null : Number(raw);
+        if (this.config.key === 'bookings' && field.key === 'ownerUser') body['ownerUserId'] = value;
+        else if (this.config.key === 'booking-passengers') body[field.idKey!] = value;
+        else body[field.key] = value === null ? null : { [field.idKey!]: value };
       } else if (field.kind === 'list') {
         body[field.key] = String(raw ?? '')
           .split(',')
@@ -174,10 +213,22 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     }
     const wasEditing = !!this.editing;
     this.saving = true;
-    const request =
-      this.editing && !this.config.composite
-        ? this.api.update(this.config.key, this.rowId(this.editing), body)
-        : this.api.create(this.config.key, body);
+    let request;
+    if (!this.editing && this.config.key === 'bookings') {
+      request = this.api.createBookingDraft(body);
+    } else if (this.editing && this.config.key === 'booking-passengers' && this.config.compositeKeys) {
+      const [first, second] = this.config.compositeKeys;
+      request = this.api.updateComposite(
+        this.config.key,
+        this.compositeValue(this.editing, first),
+        this.compositeValue(this.editing, second),
+        body,
+      );
+    } else if (this.editing && !this.config.composite) {
+      request = this.api.update(this.config.key, this.rowId(this.editing), body);
+    } else {
+      request = this.api.create(this.config.key, body);
+    }
     updateViewWhenSettled(request, this.changeDetector, () => (this.saving = false)).subscribe({
       next: () => {
         this.showForm = false;
@@ -220,12 +271,17 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
 
   valueText(row: any, field: ResourceField): string {
     const value = row?.[field.key];
+    if (field.key === 'ownerUser') return this.ownerLabel(row);
     if (value === null || value === undefined || value === '') return '—';
     if (field.kind === 'relation') {
       if (field.resource === 'passengers')
         return (
-          [value.firstName, value.lastName].filter(Boolean).join(' ') || `#${value[field.idKey!]}`
+          `#${value[field.idKey!]} · ${[value.firstName, value.lastName].filter(Boolean).join(' ') || 'Passenger'}`
         );
+      if (field.resource === 'bookings')
+        return `#${value[field.idKey!]} · ${value.pnrCode ?? 'PNR pending'}`;
+      if (field.resource === 'admin/customers')
+        return `${value.fullName ?? `Customer #${value.userId}`} · ${value.email ?? ''}`.trim();
       return value[field.labelKey!] ?? value[field.idKey!] ?? '—';
     }
     if (Array.isArray(value)) return value.join(', ');
@@ -259,10 +315,87 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
   isComposite(row: any): boolean {
     return !!this.config?.composite;
   }
+  canEditRow(): boolean {
+    return !this.config?.composite || this.config.key === 'booking-passengers';
+  }
+  isCompositeKey(field: ResourceField): boolean {
+    const key = field.kind === 'relation' ? field.idKey : field.key;
+    return !!key && !!this.config?.compositeKeys?.includes(key as any);
+  }
+  isFieldDisabled(field: ResourceField): boolean {
+    return !!field.readonly ||
+      (!!this.editing && this.config?.key === 'bookings' && field.key === 'ownerUser') ||
+      (!!this.editing && this.config?.key === 'booking-passengers' && this.isCompositeKey(field));
+  }
   canDeleteRow(row: any): boolean {
     if (!this.config || this.config.deletionPolicy === 'protected') return false;
     if (this.config.deletionPolicy === 'workflow') return row?.bookingStatus === 'Pending';
     return true;
+  }
+  private ownerLabel(booking: any): string {
+    const owner = booking?.ownerUser;
+    if (!owner) return booking?.bookingStatus === 'Pending' ? 'Not assigned · admin draft' : 'No account owner';
+    return [owner.fullName, owner.email].filter(Boolean).join(' · ') || `Account #${owner.userId}`;
+  }
+  canAssignOwner(booking: any): boolean {
+    return String(booking?.bookingStatus ?? '').toLowerCase() === 'pending';
+  }
+  beginOwnerAssignment(booking: any): void {
+    if (!this.canAssignOwner(booking)) return;
+    this.ownerTarget = booking;
+    this.showForm = false;
+    this.editing = null;
+    this.ownerSelection = booking.ownerUser?.userId ?? null;
+    this.error = '';
+    this.notice = '';
+    window.setTimeout(
+      () => document.querySelector('#booking-owner-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      20,
+    );
+  }
+  cancelOwnerAssignment(): void {
+    this.ownerTarget = null;
+    this.ownerSelection = null;
+    this.error = '';
+  }
+  saveOwnerAssignment(): void {
+    const booking = this.ownerTarget;
+    if (!booking || this.assigningOwner || !this.canAssignOwner(booking)) return;
+    if (this.ownerSelection !== null && !this.references['admin/customers']?.some(
+      (customer) => Number(customer.userId) === Number(this.ownerSelection),
+    )) {
+      this.error = 'Select a registered customer account from the list.';
+      return;
+    }
+    this.assigningOwner = true;
+    this.error = '';
+    this.notice = '';
+    updateViewWhenSettled(
+      this.api.assignBookingOwner(Number(booking.bookingId), this.ownerSelection),
+      this.changeDetector,
+      () => (this.assigningOwner = false),
+    ).subscribe({
+      next: () => {
+        const owner = this.references['admin/customers']?.find(
+          (customer) => Number(customer.userId) === Number(this.ownerSelection),
+        );
+        this.notice = owner
+          ? `Booking ${booking.pnrCode} assigned to ${owner.fullName} (${owner.email}).`
+          : `Booking ${booking.pnrCode} is now unassigned.`;
+        this.ownerTarget = null;
+        this.ownerSelection = null;
+        this.loadRows();
+      },
+      error: (err) => {
+        this.error = this.errorMessage(err);
+      },
+    });
+  }
+  emptyReferenceMessage(field: ResourceField): string {
+    if (field.resource === 'admin/customers') {
+      return 'No registered CUSTOMER accounts are available. Register a customer account, then refresh this page.';
+    }
+    return 'No related records exist yet. Add the required record first, then refresh this page.';
   }
   fieldInputId(field: ResourceField): string {
     return `field-${field.key}`;
@@ -331,9 +464,11 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     const name = item?.[field.labelKey ?? 'name'];
     if (field.resource === 'passengers')
       return (
-        [item?.firstName, item?.lastName].filter(Boolean).join(' ') +
+        `#${item?.passengerId} · ${[item?.firstName, item?.lastName].filter(Boolean).join(' ')}` +
         (item?.emailAddresses?.[0] ? ` · ${item.emailAddresses[0]}` : '')
       );
+    if (field.resource === 'admin/customers')
+      return `${item?.fullName ?? `Customer #${item?.userId}`} · ${item?.email ?? ''}`.trim();
     if (field.resource === 'airports')
       return `${item?.airportCode ?? ''} · ${item?.city ?? item?.airportName ?? ''}`;
     if (field.resource === 'aircraft')
@@ -343,8 +478,58 @@ export class ResourcePageComponent implements OnInit, OnDestroy {
     if (field.resource === 'tickets')
       return `${item?.ticketNumber ?? ''} · ${item?.passenger?.lastName ?? ''}`;
     if (field.resource === 'bookings')
-      return `${item?.pnrCode ?? ''} · ${item?.bookingStatus ?? ''}`;
+      return `#${item?.bookingId} · ${item?.pnrCode ?? 'PNR pending'} · ${item?.bookingStatus ?? ''}`;
     return name ?? `${field.label} #${this.referenceId(field, item)}`;
+  }
+  fieldStep(field: ResourceField): string | null {
+    if (field.key === 'passengerSequence') return '1';
+    return field.kind === 'number' ? 'any' : null;
+  }
+  fieldMin(field: ResourceField): number | null {
+    if (field.key === 'passengerSequence') return 1;
+    if (field.kind === 'number') return 0;
+    return null;
+  }
+  private validateBookingPassengerForm(): boolean {
+    const bookingId = Number(this.form['booking']);
+    const passengerId = Number(this.form['passenger']);
+    const sequence = Number(this.form['passengerSequence']);
+    if (!bookingId || !passengerId) {
+      this.error = 'Choose an existing booking and passenger before saving.';
+      return false;
+    }
+    if (!Number.isInteger(sequence) || sequence < 1 || sequence > 9) {
+      this.error = 'Passenger sequence must be a whole number from 1 to 9.';
+      return false;
+    }
+    const currentPassengerId = this.editing ? Number(this.compositeValue(this.editing, 'passengerId')) : null;
+    const duplicateLink = this.rows.some((row) =>
+      Number(this.compositeValue(row, 'bookingId')) === bookingId &&
+      Number(this.compositeValue(row, 'passengerId')) === passengerId &&
+      (!this.editing || Number(this.compositeValue(row, 'passengerId')) !== currentPassengerId),
+    );
+    if (duplicateLink) {
+      this.error = 'This passenger is already associated with the selected booking.';
+      return false;
+    }
+    const duplicateSequence = this.rows.some((row) =>
+      Number(this.compositeValue(row, 'bookingId')) === bookingId &&
+      Number(row.passengerSequence) === sequence &&
+      (!this.editing || Number(this.compositeValue(row, 'passengerId')) !== currentPassengerId),
+    );
+    if (duplicateSequence) {
+      this.error = `Passenger sequence ${sequence} is already used in this booking.`;
+      return false;
+    }
+    if (!this.editing && !this.references['bookings']?.some((booking) => Number(booking.bookingId) === bookingId)) {
+      this.error = 'The selected booking could not be found. Refresh the page and try again.';
+      return false;
+    }
+    if (!this.references['passengers']?.some((passenger) => Number(passenger.passengerId) === passengerId)) {
+      this.error = 'The selected passenger could not be found. Refresh the page and try again.';
+      return false;
+    }
+    return true;
   }
   compositeValue(row: any, key: string): number | string {
     if (key.endsWith('Id')) {

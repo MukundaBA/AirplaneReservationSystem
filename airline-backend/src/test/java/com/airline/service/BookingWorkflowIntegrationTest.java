@@ -46,6 +46,10 @@ import com.airline.entity.BookingPassengerId;
 import com.airline.entity.Flight;
 import com.airline.entity.Seat;
 import com.airline.entity.Payment;
+import com.airline.entity.CheckIn;
+import com.airline.entity.BoardingPass;
+import com.airline.entity.CancellationRefund;
+import com.airline.entity.Ticket;
 import com.airline.dto.CheckInDtos.CheckInRequest;
 import com.airline.dto.BaggageDtos.BaggageRequest;
 import com.airline.entity.Baggage;
@@ -308,7 +312,7 @@ class BookingWorkflowIntegrationTest {
 
         mockMvc.perform(post("/api/bookings/confirm")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("Authorization", adminToken())
+                        .header("Authorization", customerToken())
                         .content("""
                                 {"flightId":%d,"passengers":[{"seatId":%d,"firstName":"","lastName":"Rao","dateOfBirth":"1995-01-01","email":"not-an-email","phoneNumber":"123","passengerType":"Adult"}]}
                                 """.formatted(flight.flightId, firstSeat.seatId)))
@@ -831,6 +835,218 @@ class BookingWorkflowIntegrationTest {
 
     private String adminToken() { return "Bearer " + jwtService.issue(new UserPrincipal(1L, "Admin", "admin@test", "ADMIN")); }
     private String customerToken() { return "Bearer " + jwtService.issue(new UserPrincipal(999999L, "Customer", "customer@test", "CUSTOMER")); }
+    private String customerToken(AuthUser user) {
+        return "Bearer " + jwtService.issue(new UserPrincipal(user.userId, user.fullName, user.email, user.role));
+    }
+
+    private com.airline.entity.Passenger addDraftPassenger(Booking booking, String firstName, int sequence) {
+        com.airline.entity.Passenger passenger = new com.airline.entity.Passenger();
+        passenger.firstName = firstName;
+        passenger.lastName = "Rao";
+        passenger = passengerRepository.saveAndFlush(passenger);
+        com.airline.entity.BookingPassenger link = new com.airline.entity.BookingPassenger();
+        link.booking = booking;
+        link.passenger = passenger;
+        link.passengerSequence = sequence;
+        link.passengerType = "Adult";
+        bookingPassengerRepository.saveAndFlush(link);
+        return passenger;
+    }
+
+    private String completionBody(Long flightId, Long passengerId, Long seatId) {
+        return "{\"flightId\":" + flightId + ",\"passengers\":[{\"passengerId\":"
+                + passengerId + ",\"seatId\":" + seatId + "}]}";
+    }
+
+    @Test
+    void customerMineShowsOnlyThatCustomersAssignedDrafts() throws Exception {
+        AuthUser owner = createUser("completion-owner@example.in");
+        AuthUser other = createUser("completion-other@example.in");
+        Booking ownDraft = bookingService.createPendingDraft(null, owner.userId);
+        Booking otherDraft = bookingService.createPendingDraft(null, other.userId);
+        addDraftPassenger(ownDraft, "Asha", 1);
+        addDraftPassenger(otherDraft, "Neha", 1);
+
+        mockMvc.perform(get("/api/bookings/mine").header("Authorization", customerToken(owner)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].pnrCode").value(ownDraft.pnrCode))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].passengers[0].ticketId").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(otherDraft.pnrCode))));
+    }
+
+    @Test
+    void assignedCustomerCompletesExistingDraftAndCanThenPayOnce() throws Exception {
+        AuthUser owner = createUser("complete-draft-owner@example.in");
+        Booking draft = bookingService.createPendingDraft(null, owner.userId);
+        com.airline.entity.Passenger passenger = addDraftPassenger(draft, "Asha", 1);
+
+        mockMvc.perform(post("/api/payments/initiate")
+                        .header("Authorization", customerToken(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":" + draft.bookingId + ",\"paymentMethod\":\"UPI\",\"simulatedOutcome\":\"SUCCESS\"}"))
+                .andExpect(status().isBadRequest());
+
+        String response = mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, passenger.passengerId, firstSeat.seatId)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingId").value(draft.bookingId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.pnrCode").value(draft.pnrCode))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingStatus").value("Confirmed"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.totalAmount").value(4250))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.flight.flightId").value(flight.flightId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].passengerId").value(passenger.passengerId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].seatNumber").value("1A"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengers[0].ticketNumber").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        assertEquals(1, ticketRepository.countByBooking_BookingId(draft.bookingId));
+        assertEquals(draft.pnrCode, objectMapper.readTree(response).path("pnrCode").asText());
+        assertEquals(1, bookingPassengerRepository.countByBooking_BookingId(draft.bookingId));
+
+        mockMvc.perform(post("/api/payments/initiate")
+                        .header("Authorization", customerToken(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":" + draft.bookingId + ",\"paymentMethod\":\"UPI\",\"simulatedOutcome\":\"SUCCESS\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.amount").value(4250));
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, passenger.passengerId, secondSeat.seatId)))
+                .andExpect(status().isConflict());
+        assertEquals(1, ticketRepository.countByBooking_BookingId(draft.bookingId));
+    }
+
+    @Test
+    void completionRejectsOtherOwnersInvalidPassengersFlightsAndSeats() throws Exception {
+        AuthUser owner = createUser("completion-validation-owner@example.in");
+        AuthUser stranger = createUser("completion-validation-stranger@example.in");
+        Booking draft = bookingService.createPendingDraft(null, owner.userId);
+        com.airline.entity.Passenger passenger = addDraftPassenger(draft, "Asha", 1);
+
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(stranger)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, passenger.passengerId, firstSeat.seatId)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", adminToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, passenger.passengerId, firstSeat.seatId)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(999999L, passenger.passengerId, firstSeat.seatId)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, 999999L, firstSeat.seatId)))
+                .andExpect(status().isBadRequest());
+
+        Aircraft otherAircraft = new Aircraft();
+        otherAircraft.registrationNumber = "VT-COMPLETE-FOREIGN";
+        otherAircraft.aircraftModel = "Boeing 737";
+        otherAircraft = aircraftRepository.saveAndFlush(otherAircraft);
+        Seat foreignSeat = createSeat(otherAircraft, "1A");
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, passenger.passengerId, foreignSeat.seatId)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", draft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"flightId\":" + flight.flightId + ",\"passengers\":[]}"))
+                .andExpect(status().isBadRequest());
+        assertEquals("Pending", bookingRepository.findById(draft.bookingId).orElseThrow().bookingStatus);
+        assertEquals(0, ticketRepository.countByBooking_BookingId(draft.bookingId));
+    }
+
+    @Test
+    void completionRejectsUnavailableSeatsAndCancelledFlights() throws Exception {
+        AuthUser owner = createUser("completion-unavailable-owner@example.in");
+        Booking occupiedDraft = bookingService.createPendingDraft(null, owner.userId);
+        com.airline.entity.Passenger occupiedPassenger = addDraftPassenger(occupiedDraft, "Asha", 1);
+        bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat, "reserve-before-completion@example.in", "Ravi"))));
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", occupiedDraft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, occupiedPassenger.passengerId, firstSeat.seatId)))
+                .andExpect(status().isConflict());
+        assertEquals(0, ticketRepository.countByBooking_BookingId(occupiedDraft.bookingId));
+
+        Booking cancelledFlightDraft = bookingService.createPendingDraft(null, owner.userId);
+        com.airline.entity.Passenger cancelledPassenger = addDraftPassenger(cancelledFlightDraft, "Neha", 1);
+        flight.flightStatus = "Cancelled";
+        flightRepository.saveAndFlush(flight);
+        mockMvc.perform(post("/api/bookings/{bookingId}/complete", cancelledFlightDraft.bookingId)
+                        .header("Authorization", customerToken(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(completionBody(flight.flightId, cancelledPassenger.passengerId, secondSeat.seatId)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void adminBookingListReportsCompletionAndPaymentStates() throws Exception {
+        AuthUser owner = createUser("admin-stage-owner@example.in");
+        Booking waiting = bookingService.createPendingDraft(null, owner.userId);
+        com.airline.entity.Passenger passenger = addDraftPassenger(waiting, "Asha", 1);
+
+        mockMvc.perform(get("/api/bookings/admin").header("Authorization", adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].completionState").value("Awaiting customer completion"));
+        mockMvc.perform(get("/api/bookings/admin").header("Authorization", customerToken(owner)))
+                .andExpect(status().isForbidden());
+
+        bookingService.completeDraft(waiting.bookingId,
+                new com.airline.dto.CompleteBookingRequest(flight.flightId,
+                        List.of(new com.airline.dto.CompleteBookingRequest.PassengerSeatSelection(passenger.passengerId, firstSeat.seatId))),
+                owner.userId);
+        mockMvc.perform(get("/api/bookings/admin").header("Authorization", adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].completionState").value("Completed · awaiting payment"));
+        paymentService.initiate(new PaymentRequest(waiting.bookingId, "UPI", "SUCCESS"), owner.userId);
+        mockMvc.perform(get("/api/bookings/admin").header("Authorization", adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].completionState").value("Paid"));
+    }
+
+    @Test
+    void concurrentDraftCompletionCannotReserveOneSeatTwice() throws Exception {
+        AuthUser firstOwner = createUser("completion-race-1@example.in");
+        AuthUser secondOwner = createUser("completion-race-2@example.in");
+        Booking firstDraft = bookingService.createPendingDraft(null, firstOwner.userId);
+        Booking secondDraft = bookingService.createPendingDraft(null, secondOwner.userId);
+        com.airline.entity.Passenger firstPassenger = addDraftPassenger(firstDraft, "Ravi", 1);
+        com.airline.entity.Passenger secondPassenger = addDraftPassenger(secondDraft, "Neha", 1);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = workers.submit(() -> tryCompleteDraft(ready, start, firstDraft, firstPassenger, firstOwner));
+            Future<Boolean> second = workers.submit(() -> tryCompleteDraft(ready, start, secondDraft, secondPassenger, secondOwner));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertNotEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertEquals(1, ticketRepository.countByFlight_FlightId(flight.flightId));
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private boolean tryCompleteDraft(CountDownLatch ready, CountDownLatch start, Booking draft,
+            com.airline.entity.Passenger passenger, AuthUser owner) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) return false;
+            bookingService.completeDraft(draft.bookingId,
+                    new com.airline.dto.CompleteBookingRequest(flight.flightId,
+                            List.of(new com.airline.dto.CompleteBookingRequest.PassengerSeatSelection(passenger.passengerId, firstSeat.seatId))),
+                    owner.userId);
+            return true;
+        } catch (Exception expectedForLoser) {
+            return false;
+        }
+    }
 
     @Test
     void rollsBackNewPassengerWhenALaterPassengerValidationFails() {
@@ -883,6 +1099,336 @@ class BookingWorkflowIntegrationTest {
         duplicate.bookingStatus = "Pending";
         duplicate.totalAmount = BigDecimal.ZERO;
         assertThrows(RuntimeException.class, () -> bookingRepository.saveAndFlush(duplicate));
+    }
+
+    @Test
+    void adminCustomerDirectoryReturnsOnlyCustomerSummaryFields() throws Exception {
+        AuthUser customer = createUser("owner-directory-customer@example.in");
+        AuthUser administrator = new AuthUser();
+        administrator.fullName = "Directory Admin";
+        administrator.email = "owner-directory-admin@example.in";
+        administrator.phoneNumber = "9876543210";
+        administrator.passwordHash = passwordEncoder.encode("test-password-123");
+        administrator.role = "ADMIN";
+        authUsers.saveAndFlush(administrator);
+
+        mockMvc.perform(get("/api/admin/customers").header("Authorization", adminToken()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[?(@.userId == " + customer.userId + ")]" ).isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[?(@.userId == " + administrator.userId + ")]" ).isEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].fullName").value("Check In Customer"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].email").value("owner-directory-customer@example.in"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].passwordHash").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].phoneNumber").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].role").doesNotExist());
+        mockMvc.perform(get("/api/admin/customers").header("Authorization", customerToken()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminCanCreatePendingDraftWithOrWithoutARegisteredCustomerOwner() throws Exception {
+        AuthUser customer = createUser("draft-owner@example.in");
+        LocalDateTime requestedDate = LocalDateTime.of(2026, 12, 16, 9, 15);
+        String assignedResponse = mockMvc.perform(post("/api/bookings/drafts")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingDate\":\"" + requestedDate + "\",\"ownerUserId\":" + customer.userId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingStatus").value("Pending"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.totalAmount").value(0))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.userId").value(customer.userId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.fullName").value(customer.fullName))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.email").value(customer.email))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.passwordHash").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.phoneNumber").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        Booking assigned = bookingRepository.findById(objectMapper.readTree(assignedResponse).path("bookingId").asLong()).orElseThrow();
+        assertEquals(requestedDate, assigned.bookingDate);
+        assertEquals(customer.userId, assigned.ownerUser.userId);
+
+        String unassignedResponse = mockMvc.perform(post("/api/bookings/drafts")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingStatus").value("Pending"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        Booking unassigned = bookingRepository.findById(objectMapper.readTree(unassignedResponse).path("bookingId").asLong()).orElseThrow();
+        assertEquals(null, unassigned.ownerUser);
+    }
+
+    @Test
+    void adminCanAssignChangeAndClearOwnerOnAnEligiblePendingDraft() throws Exception {
+        AuthUser firstCustomer = createUser("first-draft-owner@example.in");
+        AuthUser secondCustomer = createUser("second-draft-owner@example.in");
+        Booking draft = bookingService.createPendingDraft(null);
+
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":" + firstCustomer.userId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.userId").value(firstCustomer.userId));
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":" + secondCustomer.userId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser.fullName").value(secondCustomer.fullName));
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.ownerUser").doesNotExist());
+        assertEquals(null, bookingRepository.findById(draft.bookingId).orElseThrow().ownerUser);
+    }
+
+    @Test
+    void ownerAssignmentRejectsInvalidAccountsBookingsAndNonAdminCallers() throws Exception {
+        Booking draft = bookingService.createPendingDraft(null);
+        AuthUser administrator = new AuthUser();
+        administrator.fullName = "Owner Test Admin";
+        administrator.email = "owner-reject-admin@example.in";
+        administrator.phoneNumber = "9876543210";
+        administrator.passwordHash = passwordEncoder.encode("test-password-123");
+        administrator.role = "ADMIN";
+        administrator = authUsers.saveAndFlush(administrator);
+
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", adminToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":999999}"))
+                .andExpect(status().isNotFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Customer account not found")));
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", adminToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":" + administrator.userId + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message").value(org.hamcrest.Matchers.containsString("CUSTOMER accounts")));
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", 999999L)
+                        .header("Authorization", adminToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":null}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", draft.bookingId)
+                        .header("Authorization", customerToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":null}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void ownerAssignmentRejectsConfirmedBookingsAndOperationalDependencies() throws Exception {
+        AuthUser customer = createUser("operational-owner@example.in");
+        BookingDetailsResponse confirmed = bookingService.confirm(new BookingRequest(flight.flightId,
+                List.of(traveler(firstSeat, "operational-confirmed@example.in", "Confirmed"))));
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", confirmed.bookingId())
+                        .header("Authorization", adminToken()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":" + customer.userId + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Only Pending draft")));
+
+        Booking ticketDraft = bookingService.createPendingDraft(null);
+        Ticket ticket = createOperationalTicket(ticketDraft, "OWNER-GUARD-TICKET");
+        assertOwnerAssignmentConflict(ticketDraft, customer, "generated tickets");
+
+        Booking checkInDraft = bookingService.createPendingDraft(null);
+        Ticket checkInTicket = createOperationalTicket(checkInDraft, "OWNER-GUARD-CHECKIN");
+        CheckIn checkIn = new CheckIn();
+        checkIn.ticket = checkInTicket;
+        checkIn.checkinDatetime = LocalDateTime.now();
+        checkIn.checkinMethod = "Web";
+        checkIn.checkinStatus = "Completed";
+        checkInRepository.saveAndFlush(checkIn);
+        assertOwnerAssignmentConflict(checkInDraft, customer, "check-in records");
+
+        Booking boardingDraft = bookingService.createPendingDraft(null);
+        Ticket boardingTicket = createOperationalTicket(boardingDraft, "OWNER-GUARD-BOARDING");
+        CheckIn boardingCheckIn = new CheckIn();
+        boardingCheckIn.ticket = boardingTicket;
+        boardingCheckIn.checkinDatetime = LocalDateTime.now();
+        boardingCheckIn.checkinMethod = "Web";
+        boardingCheckIn.checkinStatus = "Completed";
+        boardingCheckIn = checkInRepository.saveAndFlush(boardingCheckIn);
+        BoardingPass boardingPass = new BoardingPass();
+        boardingPass.boardingPassNumber = "OWNER-GUARD-PASS";
+        boardingPass.checkIn = boardingCheckIn;
+        boardingPass.ticket = boardingTicket;
+        boardingPass.issuedAt = LocalDateTime.now();
+        boardingPassRepository.saveAndFlush(boardingPass);
+        assertOwnerAssignmentConflict(boardingDraft, customer, "boarding passes");
+
+        Booking paymentDraft = bookingService.createPendingDraft(null);
+        Payment payment = new Payment();
+        payment.booking = paymentDraft;
+        payment.paymentAmount = BigDecimal.TEN;
+        payment.paymentMethod = "UPI";
+        payment.paymentStatus = "SUCCESS";
+        payment.paymentDate = LocalDateTime.now();
+        payment.transactionReference = "OWNER-GUARD-PAYMENT";
+        paymentRepository.saveAndFlush(payment);
+        assertOwnerAssignmentConflict(paymentDraft, customer, "payment attempts");
+
+        Booking refundDraft = bookingService.createPendingDraft(null);
+        CancellationRefund refund = new CancellationRefund();
+        refund.booking = refundDraft;
+        refund.cancellationDate = LocalDateTime.now();
+        refund.cancellationReason = "Processed cancellation";
+        refund.refundAmount = BigDecimal.ZERO;
+        refund.refundStatus = "Completed";
+        cancellationRepository.saveAndFlush(refund);
+        assertOwnerAssignmentConflict(refundDraft, customer, "cancellation or refund processing");
+    }
+
+    @Test
+    void customerConfirmationStillAssignsTheAuthenticatedCustomerAsOwner() throws Exception {
+        AuthUser customer = createUser("automatic-booking-owner@example.in");
+        String customerJwt = "Bearer " + jwtService.issue(new UserPrincipal(
+                customer.userId, customer.fullName, customer.email, customer.role));
+        String response = mockMvc.perform(post("/api/bookings/confirm")
+                        .header("Authorization", customerJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"flightId":%d,"passengers":[{"seatId":%d,"firstName":"Asha","lastName":"Rao","dateOfBirth":"1994-05-20","email":"automatic-owner-passenger@example.in","phoneNumber":"+919876543210","passengerType":"Adult"}]}
+                                """.formatted(flight.flightId, firstSeat.seatId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long bookingId = objectMapper.readTree(response).path("bookingId").asLong();
+        assertEquals(customer.userId, bookingRepository.findById(bookingId).orElseThrow().ownerUser.userId);
+        mockMvc.perform(post("/api/bookings/confirm")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"flightId":%d,"passengers":[{"seatId":%d,"firstName":"Admin","lastName":"Attempt","dateOfBirth":"1994-05-20","email":"admin-confirm-attempt@example.in","phoneNumber":"+919876543210","passengerType":"Adult"}]}
+                                """.formatted(flight.flightId, secondSeat.seatId)))
+                .andExpect(status().isForbidden());
+    }
+
+    private Ticket createOperationalTicket(Booking booking, String ticketNumber) {
+        com.airline.entity.Passenger passenger = new com.airline.entity.Passenger();
+        passenger.firstName = "Operational";
+        passenger.lastName = ticketNumber;
+        passenger = passengerRepository.saveAndFlush(passenger);
+        Ticket ticket = new Ticket();
+        ticket.booking = booking;
+        ticket.passenger = passenger;
+        ticket.flight = flight;
+        ticket.ticketNumber = ticketNumber;
+        ticket.issueDate = LocalDateTime.now();
+        ticket.ticketStatus = "Issued";
+        ticket.fareAmount = flight.baseFare;
+        return ticketRepository.saveAndFlush(ticket);
+    }
+
+    private void assertOwnerAssignmentConflict(Booking booking, AuthUser customer, String message) throws Exception {
+        mockMvc.perform(put("/api/bookings/{bookingId}/owner", booking.bookingId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerUserId\":" + customer.userId + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString(message)));
+    }
+
+    @Test
+    void adminCanCreateOnlyAWorkflowManagedBookingDraft() throws Exception {
+        LocalDateTime requestedDate = LocalDateTime.of(2026, 12, 15, 11, 30);
+        String response = mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "bookingDate", requestedDate.toString(),
+                                "pnrCode", "ADMIN-CHOSEN-PNR",
+                                "bookingStatus", "Confirmed",
+                                "totalAmount", 1))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingId").isNumber())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.pnrCode").value(org.hamcrest.Matchers.not("ADMIN-CHOSEN-PNR")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.bookingStatus").value("Pending"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.totalAmount").value(0))
+                .andReturn().getResponse().getContentAsString();
+
+        long createdId = objectMapper.readTree(response).get("bookingId").asLong();
+        Booking created = bookingRepository.findById(createdId).orElseThrow();
+        assertEquals(requestedDate, created.bookingDate);
+        assertNotNull(created.pnrCode);
+        assertTrue(created.ownerUser == null);
+    }
+
+    @Test
+    void adminCanCreateAndEditBookingPassengerCompositeLinksWithValidation() throws Exception {
+        Booking draft = bookingService.createPendingDraft(null);
+        com.airline.entity.Passenger passenger = new com.airline.entity.Passenger();
+        passenger.firstName = "Asha";
+        passenger.lastName = "Rao";
+        passenger = passengerRepository.saveAndFlush(passenger);
+
+        String createBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "bookingId", draft.bookingId,
+                "passengerId", passenger.passengerId,
+                "passengerSequence", 1,
+                "passengerType", "Adult",
+                "specialRequest", "Window seat"));
+        mockMvc.perform(post("/api/booking-passengers")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.booking.bookingId").value(draft.bookingId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passenger.passengerId").value(passenger.passengerId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengerSequence").value(1));
+
+        mockMvc.perform(post("/api/booking-passengers")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("already associated")));
+
+        mockMvc.perform(put("/api/booking-passengers/{bookingId}/{passengerId}", draft.bookingId, passenger.passengerId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passengerSequence\":2,\"passengerType\":\"Child\",\"specialRequest\":\"Vegetarian meal\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengerSequence").value(2))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passengerType").value("Child"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.specialRequest").value("Vegetarian meal"));
+
+        mockMvc.perform(put("/api/booking-passengers/{bookingId}/{passengerId}", draft.bookingId, passenger.passengerId)
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":999,\"passengerSequence\":3,\"passengerType\":\"Adult\"}"))
+                .andExpect(status().isBadRequest());
+
+        com.airline.entity.Passenger secondPassenger = new com.airline.entity.Passenger();
+        secondPassenger.firstName = "Rohan";
+        secondPassenger.lastName = "Iyer";
+        secondPassenger = passengerRepository.saveAndFlush(secondPassenger);
+        mockMvc.perform(post("/api/booking-passengers")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "bookingId", draft.bookingId,
+                                "passengerId", secondPassenger.passengerId,
+                                "passengerSequence", 2,
+                                "passengerType", "Adult"))))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("sequence 2 is already used")));
+
+        mockMvc.perform(post("/api/booking-passengers")
+                        .header("Authorization", adminToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":" + draft.bookingId + ",\"passengerId\":999999,\"passengerSequence\":3,\"passengerType\":\"Adult\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("Passenger not found")));
+
+        mockMvc.perform(post("/api/booking-passengers")
+                        .header("Authorization", customerToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isForbidden());
     }
 
     private boolean tryConfirm(CountDownLatch ready, CountDownLatch start, String email, String name) {

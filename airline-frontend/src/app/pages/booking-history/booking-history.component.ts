@@ -60,6 +60,25 @@ export class BookingHistoryComponent implements OnInit {
     return this.boardingPasses.filter(pass => pass.pnr === pnr);
   }
 
+  isIncompleteDraft(item: BookingDetails): boolean {
+    return item.bookingStatus.toLowerCase() === 'pending' && !item.flight &&
+      item.passengers.every((person) => !person.ticketId);
+  }
+
+  canCompleteDraft(item: BookingDetails): boolean {
+    return this.isIncompleteDraft(item) && item.passengers.length > 0;
+  }
+
+  bookingDisplayStatus(item: BookingDetails): string {
+    return this.canCompleteDraft(item) ? 'Action Required' : item.bookingStatus;
+  }
+
+  hasSuccessfulPayment(): boolean {
+    return this.detailPayments.some((payment) =>
+      ['SUCCESS', 'SUCCESSFUL', 'REFUNDED'].includes(payment.status.toUpperCase()),
+    );
+  }
+
   printPass(pass: BoardingPass): void {
     this.selectedPrintPassId = pass.boardingPassId;
     this.changeDetector.markForCheck();

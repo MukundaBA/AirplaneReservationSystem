@@ -14,7 +14,7 @@ interface BookingSummary {
     departureAirportCode: string;
     arrivalAirportCode: string;
   } | null;
-  passengers?: unknown[];
+  passengers?: { ticketId?: number | null }[];
 }
 
 @Component({
@@ -41,6 +41,12 @@ export class PaymentComponent implements OnInit {
   lookupError = '';
   paymentError = '';
   confirmed = false;
+
+  get bookingCanBePaid(): boolean {
+    const booking = this.booking;
+    return !!booking && booking.bookingStatus.toLowerCase() === 'confirmed' && !!booking.flight &&
+      !!booking.passengers?.length && booking.passengers.every((passenger) => !!passenger.ticketId);
+  }
 
   ngOnInit(): void {
     const reference = this.route.snapshot.queryParamMap.get('pnr')?.trim() ?? '';
@@ -94,7 +100,7 @@ export class PaymentComponent implements OnInit {
   }
 
   pay(outcome: 'SUCCESS' | 'FAILED'): void {
-    if (!this.booking || this.paying || !this.confirmed) return;
+    if (!this.booking || !this.bookingCanBePaid || this.paying || !this.confirmed) return;
     this.paying = true;
     this.paymentError = '';
     this.receipt = null;

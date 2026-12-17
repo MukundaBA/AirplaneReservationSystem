@@ -37,6 +37,23 @@ export class ApiService {
   ): Observable<T> {
     return this.http.put<T>(`${this.base}/${resource}/${id}`, body);
   }
+  updateComposite<T = Record<string, any>>(
+    resource: string,
+    first: number | string,
+    second: number | string,
+    body: unknown,
+  ): Observable<T> {
+    return this.http.put<T>(`${this.base}/${resource}/${first}/${second}`, body);
+  }
+  assignBookingOwner<T = Record<string, any>>(
+    bookingId: number,
+    ownerUserId: number | null,
+  ): Observable<T> {
+    return this.http.put<T>(`${this.base}/bookings/${bookingId}/owner`, { ownerUserId });
+  }
+  createBookingDraft<T = Record<string, any>>(body: unknown): Observable<T> {
+    return this.http.post<T>(`${this.base}/bookings/drafts`, body);
+  }
   remove(resource: string, id: number | string): Observable<string> {
     return this.http.delete(`${this.base}/${resource}/${id}`, { responseType: 'text' });
   }

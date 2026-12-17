@@ -16,6 +16,12 @@ const routes: Routes = [
     loadChildren: () => import('./pages/auth/auth.module').then((module) => module.AuthModule),
   },
   {
+    path: 'book/complete/:bookingId',
+    component: BookingComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { role: 'CUSTOMER' },
+  },
+  {
     path: 'book',
     component: BookingComponent,
     canActivate: [authGuard, roleGuard],

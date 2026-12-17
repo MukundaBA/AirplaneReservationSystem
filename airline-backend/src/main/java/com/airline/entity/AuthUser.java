@@ -9,8 +9,8 @@ public class AuthUser {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long userId;
     @Column(nullable = false, length = 160) public String fullName;
     @Column(nullable = false, length = 254) public String email;
-    @Column(nullable = false, length = 32) public String phoneNumber;
+    @JsonIgnore @Column(nullable = false, length = 32) public String phoneNumber;
     @JsonIgnore @Column(nullable = false) public String passwordHash;
-    @Column(nullable = false, length = 16) public String role;
-    @OneToOne @JoinColumn(name = "passenger_id", unique = true) public Passenger passenger;
+    @JsonIgnore @Column(nullable = false, length = 16) public String role;
+    @JsonIgnore @OneToOne @JoinColumn(name = "passenger_id", unique = true) public Passenger passenger;
 }

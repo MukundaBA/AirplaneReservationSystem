@@ -46,6 +46,41 @@ describe('ApiService', () => {
     request.flush('Booking passenger deleted');
   });
 
+  it('uses both composite-key values when updating a booking-passenger link', () => {
+    service.updateComposite('booking-passengers', 12, 7, {
+      passengerSequence: 2,
+      passengerType: 'Child',
+      specialRequest: 'Vegetarian meal',
+    }).subscribe();
+    const request = http.expectOne(`${environment.apiUrl}/booking-passengers/12/7`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({
+      passengerSequence: 2,
+      passengerType: 'Child',
+      specialRequest: 'Vegetarian meal',
+    });
+    request.flush({ passengerSequence: 2 });
+  });
+
+  it('uses the admin customer and booking-owner endpoints', () => {
+    service.list('admin/customers').subscribe();
+    const customers = http.expectOne(`${environment.apiUrl}/admin/customers`);
+    expect(customers.request.method).toBe('GET');
+    customers.flush([{ userId: 8, fullName: 'Neha Shah', email: 'neha@example.in' }]);
+
+    service.createBookingDraft({ bookingDate: null, ownerUserId: 8 }).subscribe();
+    const createDraft = http.expectOne(`${environment.apiUrl}/bookings/drafts`);
+    expect(createDraft.request.method).toBe('POST');
+    expect(createDraft.request.body).toEqual({ bookingDate: null, ownerUserId: 8 });
+    createDraft.flush({ bookingId: 21, ownerUser: { userId: 8 } });
+
+    service.assignBookingOwner(21, null).subscribe();
+    const assign = http.expectOne(`${environment.apiUrl}/bookings/21/owner`);
+    expect(assign.request.method).toBe('PUT');
+    expect(assign.request.body).toEqual({ ownerUserId: null });
+    assign.flush({ bookingId: 21, ownerUser: null });
+  });
+
   it('returns list response arrays and rejects a non-array list response clearly', () => {
     let records: any[] | undefined;
     service.list('flights').subscribe((rows) => (records = rows));

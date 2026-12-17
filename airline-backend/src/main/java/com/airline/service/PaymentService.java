@@ -17,17 +17,23 @@ import com.airline.entity.Booking;
 import com.airline.entity.CancellationRefund;
 import com.airline.entity.Payment;
 import com.airline.repository.BookingRepository;
+import com.airline.repository.BookingPassengerRepository;
 import com.airline.repository.CancellationRefundRepository;
 import com.airline.repository.PaymentRepository;
+import com.airline.repository.TicketRepository;
 
 @Service
 public class PaymentService {
     private final PaymentRepository payments;
     private final BookingRepository bookings;
     private final CancellationRefundRepository refunds;
+    private final TicketRepository tickets;
+    private final BookingPassengerRepository bookingPassengers;
 
-    public PaymentService(PaymentRepository payments, BookingRepository bookings, CancellationRefundRepository refunds) {
+    public PaymentService(PaymentRepository payments, BookingRepository bookings, CancellationRefundRepository refunds,
+            TicketRepository tickets, BookingPassengerRepository bookingPassengers) {
         this.payments = payments; this.bookings = bookings; this.refunds = refunds;
+        this.tickets = tickets; this.bookingPassengers = bookingPassengers;
     }
 
     @Transactional
@@ -35,6 +41,10 @@ public class PaymentService {
         Booking booking = bookings.findByIdForUpdate(request.bookingId()).orElseThrow(() -> notFound("Booking not found."));
         verifyOwner(booking, ownerUserId);
         if (!"Confirmed".equalsIgnoreCase(booking.bookingStatus)) throw bad("Payment is only available for confirmed bookings.");
+        long passengerCount = bookingPassengers.countByBooking_BookingId(booking.bookingId);
+        long ticketCount = tickets.countByBooking_BookingId(booking.bookingId);
+        if (passengerCount == 0 || ticketCount != passengerCount)
+            throw bad("Complete the booking and issue tickets for every passenger before payment.");
         if (booking.totalAmount == null || booking.totalAmount.signum() <= 0) throw bad("Booking has no payable amount.");
         if (payments.existsByBooking_BookingIdAndPaymentStatusInIgnoreCase(booking.bookingId, List.of("SUCCESS", "Successful")))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking already has a successful payment.");

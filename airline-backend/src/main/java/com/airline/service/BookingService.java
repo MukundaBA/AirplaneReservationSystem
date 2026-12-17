@@ -20,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.airline.dto.BookingDetailsResponse;
+import com.airline.dto.AdminBookingResponse;
+import com.airline.dto.AdminCustomerResponse;
+import com.airline.dto.CompleteBookingRequest;
 import com.airline.dto.BookingRequest;
 import com.airline.dto.SeatAvailabilityResponse;
 import com.airline.dto.TravelerRequest;
@@ -37,10 +40,12 @@ import com.airline.entity.Seat;
 import com.airline.entity.Ticket;
 import com.airline.repository.BookingPassengerRepository;
 import com.airline.repository.BookingRepository;
+import com.airline.repository.BoardingPassRepository;
 import com.airline.repository.CancellationRefundRepository;
 import com.airline.repository.CheckInRepository;
 import com.airline.repository.FlightRepository;
 import com.airline.repository.PassengerRepository;
+import com.airline.repository.PaymentRepository;
 import com.airline.repository.SeatRepository;
 import com.airline.repository.TicketRepository;
 import com.airline.repository.AuthUserRepository;
@@ -60,8 +65,10 @@ public class BookingService {
     private final SeatRepository seatRepository;
     private final BookingPassengerRepository bookingPassengerRepository;
     private final TicketRepository ticketRepository;
+    private final PaymentRepository paymentRepository;
     private final CancellationRefundRepository cancellationRepository;
     private final CheckInRepository checkInRepository;
+    private final BoardingPassRepository boardingPassRepository;
     private final PaymentService paymentService;
     private final AuthUserRepository userRepository;
     private final DeletionPolicyService deletionPolicy;
@@ -73,8 +80,10 @@ public class BookingService {
             SeatRepository seatRepository,
             BookingPassengerRepository bookingPassengerRepository,
             TicketRepository ticketRepository,
+            PaymentRepository paymentRepository,
             CancellationRefundRepository cancellationRepository,
             CheckInRepository checkInRepository,
+            BoardingPassRepository boardingPassRepository,
             PaymentService paymentService,
             AuthUserRepository userRepository,
             DeletionPolicyService deletionPolicy) {
@@ -84,8 +93,10 @@ public class BookingService {
         this.seatRepository = seatRepository;
         this.bookingPassengerRepository = bookingPassengerRepository;
         this.ticketRepository = ticketRepository;
+        this.paymentRepository = paymentRepository;
         this.cancellationRepository = cancellationRepository;
         this.checkInRepository = checkInRepository;
+        this.boardingPassRepository = boardingPassRepository;
         this.paymentService = paymentService;
         this.userRepository = userRepository;
         this.deletionPolicy = deletionPolicy;
@@ -217,6 +228,138 @@ public class BookingService {
     }
 
     @Transactional
+    public BookingDetailsResponse completeDraft(
+            Long bookingId,
+            CompleteBookingRequest request,
+            Long ownerUserId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> notFound("Booking not found."));
+        if (booking.ownerUser == null || !ownerUserId.equals(booking.ownerUser.userId)) {
+            throw notFound("Booking not found.");
+        }
+        if (!"Pending".equalsIgnoreCase(booking.bookingStatus)) {
+            throw conflict("Only Pending admin-created drafts can be completed.");
+        }
+        if (ticketRepository.countByBooking_BookingId(bookingId) > 0) {
+            throw conflict("This booking already has tickets and cannot be completed again.");
+        }
+        if (checkInRepository.countByBookingId(bookingId) > 0
+                || boardingPassRepository.countByBookingId(bookingId) > 0) {
+            throw conflict("This booking has check-in records and is no longer eligible for completion.");
+        }
+        if (paymentRepository.existsByBooking_BookingIdAndPaymentStatusInIgnoreCase(
+                bookingId, List.of("SUCCESS", "SUCCESSFUL", "REFUNDED"))) {
+            throw conflict("This booking already has a completed payment.");
+        }
+        if (cancellationRepository.existsByBooking_BookingId(bookingId)) {
+            throw conflict("This booking has cancellation or refund records and cannot be completed.");
+        }
+
+        List<BookingPassenger> links = bookingPassengerRepository
+                .findByBooking_BookingIdOrderByPassengerSequenceAsc(bookingId);
+        if (links.isEmpty()) {
+            throw badRequest("Add at least one passenger to this draft before completing it.");
+        }
+        if (links.size() > 9 || request.passengers().size() != links.size()) {
+            throw badRequest("Select exactly one seat for every passenger already linked to this draft.");
+        }
+
+        Map<Long, Long> seatByPassenger = new HashMap<>();
+        Set<Long> requestedSeatIds = new HashSet<>();
+        Set<Long> linkedPassengerIds = new HashSet<>();
+        for (BookingPassenger link : links) {
+            if (link.passenger == null || link.passenger.passengerId == null
+                    || !passengerRepository.existsById(link.passenger.passengerId)) {
+                throw badRequest("A passenger linked to this draft no longer exists.");
+            }
+            linkedPassengerIds.add(link.passenger.passengerId);
+        }
+        for (CompleteBookingRequest.PassengerSeatSelection selection : request.passengers()) {
+            if (!linkedPassengerIds.contains(selection.passengerId())) {
+                throw badRequest("A selected passenger is not associated with this booking.");
+            }
+            if (seatByPassenger.putIfAbsent(selection.passengerId(), selection.seatId()) != null) {
+                throw badRequest("Each passenger can appear only once in a completion request.");
+            }
+            if (!requestedSeatIds.add(selection.seatId())) {
+                throw badRequest("Each passenger must have a different seat.");
+            }
+        }
+        if (seatByPassenger.size() != linkedPassengerIds.size()) {
+            throw badRequest("Select exactly one seat for every passenger already linked to this draft.");
+        }
+
+        Flight flight = flightRepository.findById(request.flightId())
+                .orElseThrow(() -> notFound("Flight not found: " + request.flightId()));
+        validateBookableFlight(flight);
+        BigDecimal fare = flight.baseFare;
+        if (fare == null || fare.signum() <= 0) {
+            throw badRequest("This flight has no valid stored base fare and cannot be booked yet.");
+        }
+
+        Map<Long, Seat> lockedSeats = lockSeats(requestedSeatIds.stream().toList());
+        for (Seat seat : lockedSeats.values()) {
+            if (!sameId(seat.aircraft, flight.aircraft)) {
+                throw badRequest("Seat " + seat.seatNumber + " does not belong to the aircraft assigned to this flight.");
+            }
+            releaseLegacyCancelledTicket(flight, seat);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Ticket> tickets = new ArrayList<>();
+        for (BookingPassenger link : links) {
+            Long passengerId = link.passenger.passengerId;
+            if (ticketRepository.existsByBooking_BookingIdAndPassenger_PassengerId(bookingId, passengerId)) {
+                throw conflict("A ticket already exists for a passenger in this booking.");
+            }
+            Ticket ticket = new Ticket();
+            ticket.booking = booking;
+            ticket.passenger = link.passenger;
+            ticket.flight = flight;
+            ticket.seat = lockedSeats.get(seatByPassenger.get(passengerId));
+            ticket.seatNumberSnapshot = ticket.seat.seatNumber;
+            ticket.ticketNumber = generateTicketNumber(booking.pnrCode);
+            ticket.issueDate = now;
+            ticket.ticketStatus = ISSUED;
+            ticket.fareAmount = fare;
+            tickets.add(ticketRepository.save(ticket));
+        }
+
+        booking.bookingStatus = CONFIRMED;
+        booking.totalAmount = fare.multiply(BigDecimal.valueOf(links.size()))
+                .setScale(2, RoundingMode.HALF_UP);
+        bookingRepository.save(booking);
+        ticketRepository.flush();
+        return toResponse(booking, tickets, flight);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminBookingResponse> listAdminBookings() {
+        return bookingRepository.findAll().stream().map(booking -> {
+            AdminCustomerResponse owner = booking.ownerUser == null ? null
+                    : new AdminCustomerResponse(booking.ownerUser.userId, booking.ownerUser.fullName, booking.ownerUser.email);
+            long passengerCount = bookingPassengerRepository.countByBooking_BookingId(booking.bookingId);
+            long ticketCount = ticketRepository.countByBooking_BookingId(booking.bookingId);
+            boolean paid = paymentRepository.existsByBooking_BookingIdAndPaymentStatusInIgnoreCase(
+                    booking.bookingId, List.of("SUCCESS", "SUCCESSFUL", "REFUNDED"));
+            String state;
+            if (CANCELLED.equalsIgnoreCase(booking.bookingStatus)) {
+                state = "Cancelled";
+            } else if (CONFIRMED.equalsIgnoreCase(booking.bookingStatus)) {
+                state = paid ? "Paid" : "Completed · awaiting payment";
+            } else if ("Pending".equalsIgnoreCase(booking.bookingStatus)) {
+                state = owner == null ? "Awaiting owner assignment"
+                        : passengerCount == 0 ? "Awaiting passengers"
+                                : ticketCount > 0 ? "Pending review" : "Awaiting customer completion";
+            } else {
+                state = booking.bookingStatus == null ? "Unknown" : booking.bookingStatus;
+            }
+            return new AdminBookingResponse(booking.bookingId, booking.pnrCode, booking.bookingDate,
+                    booking.bookingStatus, booking.totalAmount, owner, state);
+        }).toList();
+    }
+
+    @Transactional
     public BookingDetailsResponse cancel(Long bookingId, String reason) {
         return cancel(bookingId, reason, null);
     }
@@ -285,15 +428,58 @@ public class BookingService {
         return details(booking);
     }
 
-    /** Used by the legacy CRUD endpoint; the supplied PNR/status/amount are ignored. */
+    /** Creates an admin draft; only its optional booking date is accepted from the request. */
     @Transactional
-    public Booking createPendingDraft() {
+    public Booking createPendingDraft(LocalDateTime requestedBookingDate) {
+        return createPendingDraft(requestedBookingDate, null);
+    }
+
+    /** Creates an admin draft and optionally assigns an existing CUSTOMER account. */
+    @Transactional
+    public Booking createPendingDraft(LocalDateTime requestedBookingDate, Long ownerUserId) {
         Booking booking = new Booking();
         booking.pnrCode = generateUniquePnr();
-        booking.bookingDate = LocalDateTime.now();
+        booking.bookingDate = requestedBookingDate == null ? LocalDateTime.now() : requestedBookingDate;
         booking.bookingStatus = "Pending";
         booking.totalAmount = BigDecimal.ZERO.setScale(2);
+        booking.ownerUser = findCustomerOwner(ownerUserId);
         return bookingRepository.saveAndFlush(booking);
+    }
+
+    @Transactional
+    public Booking assignOwner(Long bookingId, Long ownerUserId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> notFound("Booking not found: " + bookingId));
+        if (!"Pending".equalsIgnoreCase(booking.bookingStatus)) {
+            throw conflict("Only Pending draft bookings can have an owner assigned or changed.");
+        }
+        if (boardingPassRepository.countByBookingId(bookingId) > 0) {
+            throw conflict("This booking has boarding passes and can no longer have its owner changed.");
+        }
+        if (checkInRepository.countByBookingId(bookingId) > 0) {
+            throw conflict("This booking has check-in records and can no longer have its owner changed.");
+        }
+        if (ticketRepository.countByBooking_BookingId(bookingId) > 0) {
+            throw conflict("This booking has generated tickets and can no longer have its owner changed.");
+        }
+        if (paymentRepository.countByBooking_BookingId(bookingId) > 0) {
+            throw conflict("This booking has payment attempts and can no longer have its owner changed.");
+        }
+        if (cancellationRepository.existsByBooking_BookingId(bookingId)) {
+            throw conflict("This booking has cancellation or refund processing and can no longer have its owner changed.");
+        }
+        booking.ownerUser = findCustomerOwner(ownerUserId);
+        return bookingRepository.saveAndFlush(booking);
+    }
+
+    private AuthUser findCustomerOwner(Long ownerUserId) {
+        if (ownerUserId == null) return null;
+        AuthUser owner = userRepository.findById(ownerUserId)
+                .orElseThrow(() -> notFound("Customer account not found: " + ownerUserId));
+        if (!"CUSTOMER".equalsIgnoreCase(owner.role)) {
+            throw badRequest("Only registered CUSTOMER accounts can own a booking.");
+        }
+        return owner;
     }
 
     @Transactional

@@ -52,7 +52,10 @@
         {{ payments.length }} payment attempt(s) · Latest: {{ payments[0].status }}
       </p>
 
-      <div class="payment-controls">
+      <p class="error-message" *ngIf="!bookingCanBePaid" role="status">
+        Complete this booking and receive its tickets before making a payment.
+      </p>
+      <div class="payment-controls" *ngIf="bookingCanBePaid">
         <label for="payment-method">Payment method</label>
         <select id="payment-method" name="method" [(ngModel)]="method" [disabled]="paying">
           <option>Credit Card</option>

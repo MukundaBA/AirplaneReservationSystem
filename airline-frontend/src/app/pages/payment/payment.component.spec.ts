@@ -14,7 +14,7 @@ describe('PaymentComponent', () => {
     bookingStatus: 'Confirmed',
     totalAmount: 4250,
     flight: { flightNumber: 'AI 501', departureAirportCode: 'BLR', arrivalAirportCode: 'BOM' },
-    passengers: [{}],
+    passengers: [{ ticketId: 42 }],
   };
   let getPath: ReturnType<typeof vi.fn>;
   let initiate: ReturnType<typeof vi.fn>;
@@ -76,6 +76,26 @@ describe('PaymentComponent', () => {
     expect(getPath).toHaveBeenCalledWith('bookings/lookup?pnr=AVGVLJHAYLF');
     expect(byBooking).toHaveBeenCalledWith(16);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('₹4,250.00');
+  });
+
+  it('does not show payment controls for an incomplete Pending draft', async () => {
+    routePnr = 'AVDRAFT123';
+    getPath.mockReturnValue(of({
+      ...booking,
+      pnrCode: 'AVDRAFT123',
+      bookingStatus: 'Pending',
+      totalAmount: 0,
+      flight: null,
+      passengers: [{ ticketId: null }],
+    }));
+    const fixture = await createPage();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(fixture.componentInstance.bookingCanBePaid).toBe(false);
+    expect(html.textContent).toContain('Complete this booking and receive its tickets before making a payment.');
+    expect(html.querySelector('.payment-controls')).toBeNull();
+    fixture.componentInstance.confirmed = true;
+    fixture.componentInstance.pay('SUCCESS');
+    expect(initiate).not.toHaveBeenCalled();
   });
 
   it('keeps the lookup form visible and reports a missing PNR booking', async () => {

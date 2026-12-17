@@ -4,7 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AdminAnalyticsService, AdminAnalyticsSnapshot } from '../../services/admin-analytics.service';
+import { AdminSqlService } from '../../services/admin-sql.service';
 import { AdminComponent } from './admin.component';
+import { SqlWorkspaceComponent } from './sql-workspace/sql-workspace.component';
 
 describe('AdminComponent analytics dashboard', () => {
   const snapshot: AdminAnalyticsSnapshot = {
@@ -43,8 +45,14 @@ describe('AdminComponent analytics dashboard', () => {
   async function createDashboard() {
     await TestBed.configureTestingModule({
       imports: [CommonModule, FormsModule, RouterModule.forRoot([])],
-      declarations: [AdminComponent],
-      providers: [{ provide: AdminAnalyticsService, useValue: service }],
+      declarations: [AdminComponent, SqlWorkspaceComponent],
+      providers: [
+        { provide: AdminAnalyticsService, useValue: service },
+        { provide: AdminSqlService, useValue: {
+          options: vi.fn(() => of({ airports: [], passengers: [], flights: [], aircraftModels: [] })),
+          execute: vi.fn(() => of({ columns: [], rows: [], rowCount: 0, durationMs: 0, truncated: false })),
+        } },
+      ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AdminComponent);
     fixture.autoDetectChanges();

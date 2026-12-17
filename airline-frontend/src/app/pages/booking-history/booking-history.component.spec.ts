@@ -25,6 +25,31 @@ describe('BookingHistoryComponent boarding passes', () => {
     passengers: [],
   };
 
+  it('marks owned incomplete drafts as action required and links to completion', async () => {
+    const draft = {
+      bookingId: 44, pnrCode: 'AVDRAFT44', bookingDate: '2026-12-17T10:00:00',
+      bookingStatus: 'Pending', totalAmount: 0, flight: null,
+      passengers: [{ passengerId: 19, firstName: 'Mira', middleName: null, lastName: 'Shah', passengerType: 'Adult',
+        ticketId: null, ticketNumber: null, ticketStatus: null, seatNumber: null, fareAmount: null }],
+    };
+    await TestBed.configureTestingModule({
+      imports: [CommonModule, FormsModule, RouterModule.forRoot([])],
+      declarations: [BookingHistoryComponent],
+      providers: [
+        { provide: BookingService, useValue: { mine: () => of([draft]), lookup: () => of(draft), cancel: () => of(draft) } },
+        { provide: CheckInService, useValue: { boardingPasses: () => of([]), booking: () => of(null) } },
+        { provide: PaymentService, useValue: { byBooking: () => of([]) } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(BookingHistoryComponent);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.textContent).toContain('Action Required');
+    expect(html.querySelector('.complete-booking-button')?.textContent).toContain('Complete Booking');
+    expect(html.textContent).not.toContain('Continue to demo payment');
+  });
+
   it('shows the account boarding pass and starts print for that pass', async () => {
     await TestBed.configureTestingModule({
       imports: [CommonModule, FormsModule, RouterModule.forRoot([])],

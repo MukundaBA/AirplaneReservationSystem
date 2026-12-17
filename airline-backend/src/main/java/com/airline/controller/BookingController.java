@@ -19,6 +19,10 @@ import com.airline.security.UserPrincipal;
 import java.util.List;
 
 import com.airline.dto.BookingDetailsResponse;
+import com.airline.dto.AdminBookingResponse;
+import com.airline.dto.CompleteBookingRequest;
+import com.airline.dto.BookingDraftRequest;
+import com.airline.dto.BookingOwnerRequest;
 import com.airline.dto.BookingRequest;
 import com.airline.entity.Booking;
 import com.airline.repository.BookingRepository;
@@ -41,6 +45,7 @@ public class BookingController extends CrudController<Booking> {
     }
 
     @PostMapping("/confirm")
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<BookingDetailsResponse> confirm(@Valid @RequestBody BookingRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.confirm(request, principal.userId()));
@@ -56,6 +61,21 @@ public class BookingController extends CrudController<Booking> {
         return bookingService.listOwned(principal.userId());
     }
 
+    @PostMapping("/{bookingId}/complete")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public BookingDetailsResponse completeDraft(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody CompleteBookingRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return bookingService.completeDraft(bookingId, request, principal.userId());
+    }
+
+    @GetMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<AdminBookingResponse> adminBookings() {
+        return bookingService.listAdminBookings();
+    }
+
     @PostMapping("/{bookingId}/cancel")
     public BookingDetailsResponse cancel(
             @PathVariable Long bookingId,
@@ -67,8 +87,22 @@ public class BookingController extends CrudController<Booking> {
     @Override
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public Booking create(@RequestBody Booking ignored) {
-        return bookingService.createPendingDraft();
+    public Booking create(@RequestBody Booking draft) {
+        return bookingService.createPendingDraft(draft.bookingDate);
+    }
+
+    @PostMapping("/drafts")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Booking createDraft(@Valid @RequestBody BookingDraftRequest draft) {
+        return bookingService.createPendingDraft(draft.bookingDate(), draft.ownerUserId());
+    }
+
+    @PutMapping("/{bookingId}/owner")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Booking assignOwner(
+            @PathVariable Long bookingId,
+            @Valid @RequestBody BookingOwnerRequest request) {
+        return bookingService.assignOwner(bookingId, request.ownerUserId());
     }
 
     @Override

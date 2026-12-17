@@ -21,8 +21,9 @@
             <small>{{item.flight?.flightNumber || 'Flight not assigned'}} · {{item.flight?.departureDatetime ? (item.flight?.departureDatetime | date:'EEE, d MMM y · HH:mm') : 'Departure pending'}}</small>
           </div>
           <div class="booking-card-meta"><span>PNR <strong>{{item.pnrCode}}</strong></span><span>Booking #{{item.bookingId}}</span>
-            <span class="status-pill" [ngClass]="statusClass(item.bookingStatus)">{{item.bookingStatus}}</span></div>
+            <span class="status-pill" [ngClass]="statusClass(bookingDisplayStatus(item))">{{bookingDisplayStatus(item)}}</span></div>
           <strong class="booking-card-amount">₹{{item.totalAmount | number:'1.2-2'}}</strong>
+          <a *ngIf="canCompleteDraft(item)" class="complete-booking-button" [routerLink]="['/book/complete', item.bookingId]">Complete Booking</a>
           <button type="button" class="secondary-button" (click)="pnr=item.pnrCode; lookup()">View details</button>
         </div>
         <section class="history-passes" *ngIf="passesFor(item.pnrCode) as passes">
@@ -58,7 +59,7 @@
     <section class="booking-details" *ngIf="booking as result" aria-label="Booking details">
       <div class="details-header"><div><span class="section-kicker">RESERVATION DETAILS</span><h2>{{result.pnrCode}}</h2>
         <span class="header-booking-id">Booking #{{result.bookingId}}</span></div>
-        <span class="status-pill large" [ngClass]="statusClass(result.bookingStatus)">{{result.bookingStatus}}</span></div>
+        <span class="status-pill large" [ngClass]="statusClass(bookingDisplayStatus(result))">{{bookingDisplayStatus(result)}}</span></div>
       <p class="details-loading" *ngIf="detailsLoading" role="status">Loading payment and check-in details…</p>
 
       <div class="details-grid">
@@ -135,7 +136,8 @@
       <section class="cancel-panel" *ngIf="result.bookingStatus.toLowerCase() === 'confirmed'">
         <div><span class="section-kicker">NEED TO CHANGE PLANS?</span><h3>Manage this booking</h3>
           <p>Refunds are simulated only when a successful payment exists. The demo cancellation policy refunds 85% of the successful payment.</p></div>
-        <a class="secondary-button" [routerLink]="['/payment']" [queryParams]="{ pnr: result.pnrCode }">Continue to demo payment</a>
+        <a *ngIf="!hasSuccessfulPayment()" class="secondary-button" [routerLink]="['/payment']" [queryParams]="{ pnr: result.pnrCode }">Continue to demo payment</a>
+        <span *ngIf="hasSuccessfulPayment()" class="payment-complete-note">Payment recorded</span>
         <label for="cancellationReason">Cancellation reason</label>
         <textarea id="cancellationReason" name="cancellationReason" [(ngModel)]="cancellationReason" rows="3" required [disabled]="cancelling"></textarea>
         <button type="button" class="cancel-button" [disabled]="!cancellationReason.trim() || cancelling" (click)="cancelBooking()">

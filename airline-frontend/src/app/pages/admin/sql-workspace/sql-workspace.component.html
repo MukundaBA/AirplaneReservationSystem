@@ -1,0 +1,80 @@
+<section class="sql-workspace" aria-labelledby="sql-workspace-title">
+  <div class="workspace-heading">
+    <div>
+      <span class="workspace-kicker">ADMIN · READ ONLY</span>
+      <h2 id="sql-workspace-title">SQL Workspace</h2>
+      <p>Explore airline records with validated SELECT queries. Database changes are not allowed.</p>
+    </div>
+    <button class="library-toggle" type="button" (click)="showLibrary = !showLibrary" [attr.aria-expanded]="showLibrary">
+      {{ showLibrary ? 'Hide' : 'Show' }} sample library
+    </button>
+  </div>
+
+  <div class="workspace-grid" [class.library-hidden]="!showLibrary">
+    <aside class="sample-library" *ngIf="showLibrary" aria-label="Sample SQL queries">
+      <div class="library-title"><div><span class="workspace-kicker">10 VERIFIED STARTERS</span><h3>Sample queries</h3></div></div>
+      <button class="sample-card" type="button" *ngFor="let sample of samples; trackBy: trackSample"
+        [class.selected]="selectedSample?.id === sample.id" (click)="selectSample(sample)">
+        <span class="sample-index">{{ sample.id | number:'2.0-0' }}</span>
+        <span class="sample-copy"><strong>{{ sample.title }}</strong><small>{{ sample.description }}</small><em>{{ sample.concepts }}</em></span>
+      </button>
+      <p class="option-error" *ngIf="optionsError" role="alert">{{ optionsError }} You can still edit SQL in the editor.</p>
+    </aside>
+
+    <div class="workspace-main">
+      <section class="editor-panel" aria-label="SQL editor">
+        <div class="panel-topline"><div><span class="workspace-kicker">QUERY EDITOR</span><span class="connection-indicator"><i></i> airline_db</span></div>
+          <small *ngIf="optionsLoading">Loading database filters…</small>
+        </div>
+
+        <div class="parameter-grid" *ngIf="selectedSample && parameters.length" aria-label="Selected query parameters">
+          <label *ngFor="let parameter of parameters">
+            <span>{{ parameter.label }}</span>
+            <ng-container [ngSwitch]="parameter.kind">
+              <select *ngSwitchCase="'airport'" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]">
+                <option *ngFor="let airport of options.airports" [value]="airport.airportCode">{{ airport.airportCode }} · {{ airport.city }}</option>
+              </select>
+              <select *ngSwitchCase="'passenger'" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]">
+                <option *ngFor="let passenger of options.passengers" [value]="passenger.passengerId">{{ passenger.passengerId }} · {{ passenger.displayName }}</option>
+              </select>
+              <select *ngSwitchCase="'flight'" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]">
+                <option *ngFor="let flight of options.flights" [value]="flight.flightNumber">{{ flight.flightNumber }} · {{ flight.route }} · {{ flight.departureDatetime | date:'medium' }}</option>
+              </select>
+              <select *ngSwitchCase="'aircraftModel'" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]">
+                <option *ngFor="let model of options.aircraftModels" [value]="model">{{ model }}</option>
+              </select>
+              <input *ngSwitchCase="'threshold'" type="number" min="0" step="100" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]" />
+              <input *ngSwitchDefault type="text" [name]="parameter.key" [(ngModel)]="parameterValues[parameter.key]" placeholder="Enter booking PNR" autocomplete="off" />
+            </ng-container>
+          </label>
+        </div>
+
+        <div class="sample-description" *ngIf="selectedSample">
+          <strong>{{ selectedSample.title }}</strong><span>{{ selectedSample.description }}</span><small>{{ selectedSample.concepts }}</small>
+        </div>
+        <textarea [(ngModel)]="sql" (keydown)="onEditorKeydown($event)" spellcheck="false" autocapitalize="off"
+          aria-label="SQL query" placeholder="SELECT flight_number FROM flight ORDER BY departure_datetime;" rows="16"></textarea>
+        <div class="editor-footer">
+          <span>Ctrl/Cmd + Enter to execute · Results are capped at 200 rows</span>
+          <div><button type="button" class="quiet-button" (click)="clearEditor()" [disabled]="executing">Clear</button>
+            <button type="button" class="execute-button" (click)="execute()" [disabled]="!canExecute">{{ executing ? 'Executing…' : 'Execute Query' }}</button></div>
+        </div>
+      </section>
+
+      <section class="results-panel" aria-label="Query results">
+        <div class="results-heading"><div><span class="workspace-kicker">LIVE DATABASE RESPONSE</span><h3>Query Results</h3></div>
+          <div class="result-actions" *ngIf="result"><button type="button" class="quiet-button" (click)="exportCsv()" [disabled]="!result.rows.length">Export CSV</button><button type="button" class="quiet-button" (click)="clearResults()">Clear Results</button></div>
+        </div>
+        <div *ngIf="executing" class="result-state" role="status"><span class="spinner"></span> Running read-only query…</div>
+        <div *ngIf="!executing && executionError" class="result-state error-state" role="alert">{{ executionError }}</div>
+        <div *ngIf="!executing && !result && !executionError" class="result-state">Select a sample or enter a SELECT query to view live records.</div>
+        <ng-container *ngIf="!executing && result as data">
+          <div class="result-meta"><span>{{ data.rowCount }} {{ data.rowCount === 1 ? 'row' : 'rows' }}</span><span>{{ data.durationMs }} ms</span><strong *ngIf="data.truncated">Results truncated to workspace limits</strong></div>
+          <div class="empty-result" *ngIf="data.rowCount === 0">The query ran successfully and returned no rows.</div>
+          <div class="result-table-wrap" *ngIf="data.rowCount > 0"><table><thead><tr><th *ngFor="let column of data.columns; trackBy: trackColumn">{{ column }}</th></tr></thead>
+            <tbody><tr *ngFor="let row of data.rows"><td *ngFor="let column of data.columns; let columnIndex = index" [title]="displayValue(row[columnIndex])">{{ displayValue(row[columnIndex]) }}</td></tr></tbody></table></div>
+        </ng-container>
+      </section>
+    </div>
+  </div>
+</section>
